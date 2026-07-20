@@ -17,3 +17,5 @@ unstructured[pdf]==0.16.5
 
 # Config
 python-dotenv==1.0.1
+
+tiktoken==0.8.0
