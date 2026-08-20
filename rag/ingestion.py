@@ -13,9 +13,19 @@ consume this module's output, per the dual-representation design.
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+import ftfy
 
 from unstructured.partition.pdf import partition_pdf
 from unstructured.documents.elements import Element, Table, NarrativeText, Title
+
+def _clean_text(text: str) -> str:
+    """
+    Repairs mojibake from PDF extraction (UTF-8 bytes misread as
+    Windows-1252/Latin-1) — e.g. "Â·" -> "·", "â€œ...â€" -> smart quotes.
+    Verified against this project's actual corrupted samples: see commit
+    history for the isolated test that confirmed this approach.
+    """
+    return ftfy.fix_text(text)
 
 
 class ElementKind(str, Enum):
@@ -70,6 +80,7 @@ def parse_document(filepath: str | Path) -> list[ParsedElement]:
             if kind == ElementKind.TABLE and el.metadata.text_as_html
             else str(el)
         )
+        text = _clean_text(text)  # fixes mojibake, e.g. "Ã©" -> "é"
         parsed.append(
             ParsedElement(
                 kind=kind,
