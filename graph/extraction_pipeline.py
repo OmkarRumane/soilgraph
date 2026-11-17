@@ -1,0 +1,189 @@
+"""
+graph/extraction_pipeline.py
+
+Graph side of the dual-representation pipeline (Section 4.1/4.2). Extracts
+schema-constrained (subject, relation, object) triples from narrative chunks
+using a local Ollama LLM via Instructor, validates them against the SoilGraph
+schema, and MERGEs them into Neo4j with mandatory provenance.
+
+Design notes:
+- The extractor is constrained to the six node labels and the relationship
+  vocabulary in graph/schema.py. Relations whose endpoint types are not
+  modelled as node labels (hasClimate, hasSoilType, dependsOn,
+  requiresEvidence, ...) are excluded until those node types exist.
+- Each relation has fixed allowed (subject_type, object_type) pairs; triples
+  that violate them are dropped rather than written, so the graph can't be
+  polluted by a small model's type confusion.
+- Triples are extracted per chunk, independent of chunk boundaries for the
+  graph itself; linkage back to the vector layer is via source_citation
+  (document + page + chunk_id), per Section 4.4.
+- Neo4j relationship types can't be parameterised in Cypher, so they are
+  interpolated — but only after validation against the RelationType enum.
+"""
+
+import os
+from datetime import date
+from typing import Literal
+
+import instructor
+from dotenv import load_dotenv
+from neo4j import Driver, GraphDatabase
+from openai import OpenAI
+from pydantic import BaseModel, Field
+
+from graph.schema import NODE_LABELS, RelationType, initialize_schema
+from rag.chunking import Chunk
+
+load_dotenv()
+
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+EXTRACTION_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
+
+NodeType = Literal[
+    "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology"
+]
+
+# relation -> (allowed subject label, allowed object label)
+RELATION_ENDPOINTS: dict[RelationType, tuple[str, str]] = {
+    RelationType.IMPROVES: ("Practice", "SoilProperty"),
+    RelationType.REQUIRES_CLIMATE: ("Practice", "Region"),
+    RelationType.FIXES_NUTRIENT: ("Practice", "Nutrient"),
+    RelationType.AFFECTED_BY: ("SoilProperty", "Practice"),
+    RelationType.DEPLETES: ("Crop", "Nutrient"),
+    RelationType.PRECEDES_WELL: ("Crop", "Crop"),
+    RelationType.FIXED_BY: ("Nutrient", "Practice"),
+    RelationType.DEPLETED_BY: ("Nutrient", "Crop"),
+    RelationType.APPLIES_TO: ("CarbonMethodology", "Practice"),
+}
+# Literal over the usable relations only, so the LLM can't pick the others.
+UsableRelation = Literal[tuple(r.value for r in RELATION_ENDPOINTS)]  # type: ignore[valid-type]
+
+
+class ExtractedTriple(BaseModel):
+    subject: str = Field(..., description="Entity name, singular/canonical, e.g. 'Cover cropping'")
+    subject_type: NodeType
+    relation: UsableRelation
+    object: str
+    object_type: NodeType
+    confidence: float = Field(..., ge=0.0, le=1.0, description="0-1, how explicitly the text states this")
+
+
+class ExtractionResult(BaseModel):
+    triples: list[ExtractedTriple] = Field(
+        default_factory=list,
+        description="Only relationships explicitly supported by the text. Empty if none.",
+    )
+
+
+SYSTEM_PROMPT = """You extract agronomy knowledge-graph triples from text.
+Use ONLY these node types: Practice, SoilProperty, Crop, Nutrient, Region, CarbonMethodology.
+Use ONLY these relations (subject_type -> object_type):
+""" + "\n".join(
+    f"- {r.value}: {s} -> {o}" for r, (s, o) in RELATION_ENDPOINTS.items()
+) + """
+Rules:
+- Extract only relationships the text explicitly states. Do not use outside knowledge.
+- Use short canonical names (e.g. 'Cover cropping', 'Soil organic carbon', 'Nitrogen').
+- If the text contains no such relationships, return an empty list.
+- confidence reflects how explicit the statement is (0.9 explicit, 0.5 implied)."""
+
+
+def _client() -> instructor.Instructor:
+    return instructor.from_openai(
+        OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama"),
+        mode=instructor.Mode.JSON,
+    )
+
+
+def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedTriple]:
+    """Runs the LLM extractor on one chunk; returns schema-valid triples."""
+    result = client.chat.completions.create(
+        model=EXTRACTION_MODEL,
+        response_model=ExtractionResult,
+        max_retries=2,
+        temperature=0,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": text},
+        ],
+    )
+    return [t for t in result.triples if _is_valid(t)]
+
+
+def _is_valid(t: ExtractedTriple) -> bool:
+    expected = RELATION_ENDPOINTS[RelationType(t.relation)]
+    return (
+        (t.subject_type, t.object_type) == expected
+        and len(t.subject.strip()) > 1
+        and len(t.object.strip()) > 1
+        and t.subject.strip().lower() != t.object.strip().lower()
+    )
+
+
+def _canon(name: str) -> str:
+    """Canonical node key: trimmed, single-spaced, sentence-cased."""
+    n = " ".join(name.split())
+    return n[:1].upper() + n[1:].lower()
+
+
+def write_triples(
+    driver: Driver, triples: list[ExtractedTriple], chunk: Chunk
+) -> int:
+    """MERGEs triples into Neo4j with provenance on nodes and relationships."""
+    citation = f"{chunk.source_document}, p.{chunk.page_number}, {chunk.chunk_id}"
+    today = date.today().isoformat()
+    written = 0
+    with driver.session() as session:
+        for t in triples:
+            rel = RelationType(t.relation).value  # validated enum -> safe to interpolate
+            assert t.subject_type in NODE_LABELS and t.object_type in NODE_LABELS
+            session.run(
+                f"""
+                MERGE (s:{t.subject_type} {{name: $s}})
+                  ON CREATE SET s.source_citation = $cite, s.confidence_score = $conf,
+                                s.extraction_date = date($today)
+                MERGE (o:{t.object_type} {{name: $o}})
+                  ON CREATE SET o.source_citation = $cite, o.confidence_score = $conf,
+                                o.extraction_date = date($today)
+                MERGE (s)-[r:{rel} {{source_citation: $cite}}]->(o)
+                  ON CREATE SET r.confidence_score = $conf,
+                                r.extraction_date = date($today),
+                                r.chunk_id = $chunk_id
+                """,
+                s=_canon(t.subject), o=_canon(t.object), cite=citation,
+                conf=t.confidence, today=today, chunk_id=chunk.chunk_id,
+            )
+            written += 1
+    return written
+
+
+def run_pipeline(raw_dir: str = "data/raw") -> None:
+    from rag.chunking import chunk_elements
+    from rag.ingestion import ElementKind, parse_corpus
+
+    client = _client()
+    driver = GraphDatabase.driver(
+        os.environ["NEO4J_URI"],
+        auth=(os.environ["NEO4J_USER"], os.environ["NEO4J_PASSWORD"]),
+    )
+    try:
+        driver.verify_connectivity()
+        initialize_schema(driver)
+        for filename, elements in parse_corpus(raw_dir).items():
+            chunks = [c for c in chunk_elements(elements) if c.kind == ElementKind.NARRATIVE]
+            print(f"{filename}: extracting from {len(chunks)} narrative chunks")
+            total = 0
+            for chunk in chunks:
+                try:
+                    triples = extract_triples(client, chunk.text)
+                except Exception as e:  # one bad chunk shouldn't abort the document
+                    print(f"  WARNING: extraction failed for {chunk.chunk_id}: {e}")
+                    continue
+                total += write_triples(driver, triples, chunk)
+            print(f"  wrote {total} triples")
+    finally:
+        driver.close()
+
+
+if __name__ == "__main__":
+    run_pipeline()
