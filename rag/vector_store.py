@@ -13,6 +13,7 @@ more efficient than one call per point.
 """
 
 import os
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
@@ -24,7 +25,7 @@ from rag.chunking import Chunk
 
 load_dotenv()
 
-_MOJIBAKE_MARKERS = ("Â", "â€", "Ã¢")  # extend if new patterns surface
+_MOJIBAKE_MARKERS = ("Â·", "Â ", "â€", "Ã¢")  # extend if new patterns surface
 
 def _assert_clean(chunk: Chunk) -> None:
     for marker in _MOJIBAKE_MARKERS:
@@ -98,11 +99,11 @@ def ensure_collection(client: QdrantClient) -> None:
 def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]]) -> None:
     """Writes (chunk, vector) pairs into Qdrant in batches."""
     points = []
-    for idx, (chunk, vector) in enumerate(embedded):
+    for chunk, vector in embedded:
         _assert_clean(chunk)
         points.append(
             PointStruct(
-                id=idx,
+                id=str(uuid.uuid5(uuid.NAMESPACE_URL, chunk.chunk_id)),
                 vector=vector,
                 payload={
                     "chunk_id": chunk.chunk_id,
