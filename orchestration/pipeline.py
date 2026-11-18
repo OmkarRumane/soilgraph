@@ -20,6 +20,7 @@ from agents.recommender import explain, rank_practices
 from agents.reflect import make_reflector
 from agents.soil_chemistry import (lime_requirement_t_ha, nutrient_balance, ph_trajectory,
                                    soc_change_summary, soc_stock_t_ha, soc_trajectory)
+from observability import traced
 from orchestration.graph_state_machine import Agents, build_graph
 
 # ILLUSTRATIVE PLACEHOLDER (t C/ha/yr extra carbon input). Not from literature.
@@ -33,6 +34,7 @@ HUMIFICATION_FRACTION = 0.15          # share of carbon input stabilised as SOC 
 
 def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
                   methodology: Methodology, use_llm_explanations: bool):
+    @traced("execute_subtask")
     def executor(task: dict, state: dict) -> dict:
         kind, fp = task["kind"], state.get("farm_profile", {})
         results = state.get("subtask_results", {})

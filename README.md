@@ -58,7 +58,7 @@ Design rules enforced in code:
 | 3 | Plan-Execute-Reflect state machine and agents | Done (tested with stubs and a fake retriever) |
 | 4 | Deterministic soil chemistry and carbon eligibility | Done (illustrative parameters) |
 | 5 | Evaluation harness | Harness done; live gold set (30-40 queries) and RAGAS not yet |
-| 6 | CI gate | Workflow written, not yet run on GitHub; Langfuse tracing not yet |
+| 6 | CI gate and Langfuse | Workflow written, not yet run on GitHub; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
 | 7 | Deployment | API and Docker image added; demo walkthrough pending |
 
 ## Quick start
@@ -69,7 +69,7 @@ Requirements: Python 3.11, Docker Desktop.
 python -m venv .venv && .venv/Scripts/activate      # or: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env                                  # then set NEO4J_PASSWORD
-docker compose up -d neo4j qdrant ollama
+docker compose up -d neo4j qdrant ollama      # add `langfuse` for tracing (UI on :3000)
 docker exec soilgraph-ollama ollama pull nomic-embed-text
 docker exec soilgraph-ollama ollama pull llama3.2:3b
 

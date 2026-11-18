@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 import requests
 
+from observability import traced
+
 # Relation roles: which side of the edge is the Practice, and how much it counts.
 _PRACTICE_AS_SUBJECT = {"improves": 1.0, "fixesNutrient": 1.0, "requiresClimate": 0.0}
 _PRACTICE_AS_OBJECT = {"affectedBy": 1.0, "fixedBy": 1.0, "appliesTo": 0.0}
@@ -69,6 +71,7 @@ def rank_practices(
     return sorted(out, key=lambda r: (-r.score, r.practice))
 
 
+@traced("recommender_explain")
 def explain(rec: Recommendation, goal: str, model: str | None = None, timeout: int = 120) -> str:
     """Short grounded explanation. Falls back to a template if the LLM fails."""
     facts = "\n".join(f"- {p}" for p in rec.paths)
