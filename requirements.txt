@@ -20,3 +20,5 @@ python-dotenv==1.0.1
 
 tiktoken==0.8.0
 ftfy==6.2.3pytest==8.3.3
+langgraph==0.2.60
+langgraph-checkpoint-sqlite==2.0.1
