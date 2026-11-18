@@ -37,3 +37,15 @@ def test_ungrounded_entity_rejected():
 
 def test_self_loop_rejected():
     assert not _is_valid(T("Maize", "Crop", "precedesWell", "Maize", "Crop"), TEXT)
+
+
+def test_non_action_practice_names_rejected():
+    assert not _is_valid(T("Soil biodiversity", "Practice", "improves", "Soil structure", "SoilProperty"),
+                         "Soil biodiversity improves soil structure.")
+    assert not _is_valid(T("Nutrient storage in SOM", "Practice", "fixesNutrient", "Nitrogen", "Nutrient"),
+                         "Nutrient storage in SOM fixes nitrogen.")
+
+
+def test_action_practice_names_accepted():
+    for name in ("Cover cropping", "No-till", "Biochar application", "Crop rotation", "Compost application"):
+        assert _is_valid(T(name, "Practice", "fixesNutrient", "Nitrogen", "Nutrient"), f"{name} fixes nitrogen.")
