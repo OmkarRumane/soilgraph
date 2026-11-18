@@ -75,6 +75,18 @@ class ExtractionResult(BaseModel):
     )
 
 
+MAX_NAME_WORDS = 5
+MAX_NAME_CHARS = 50
+# Generic or non-entity names a small model tends to emit; never valid nodes.
+GENERIC_NAMES = {
+    "nutrient", "nutrients", "soil", "soils", "practice", "practices", "crop", "crops",
+    "region", "regions", "property", "properties", "environment", "environmental change",
+    "land-management practices", "land management practices", "interactions",
+}
+# Words that signal a non-crop entity mistyped as Crop (organisms, systems, etc.).
+NON_CROP_WORDS = {"organism", "organisms", "monoculture", "monocultures", "microbe", "microbes",
+                  "bacteria", "fungi", "system", "systems", "soil", "biodiversity"}
+
 SYSTEM_PROMPT = """You extract agronomy knowledge-graph triples from text.
 Use ONLY these node types: Practice, SoilProperty, Crop, Nutrient, Region, CarbonMethodology.
 Use ONLY these relations (subject_type -> object_type):
@@ -85,7 +97,17 @@ Rules:
 - Extract only relationships the text explicitly states. Do not use outside knowledge.
 - Use short canonical names (e.g. 'Cover cropping', 'Soil organic carbon', 'Nitrogen').
 - If the text contains no such relationships, return an empty list.
-- confidence reflects how explicit the statement is (0.9 explicit, 0.5 implied)."""
+- Entity names must be short noun phrases (max 5 words). Never use whole clauses.
+- 'Crop' means a cultivated plant (Maize, Soybean, Wheat). Organisms, microbes and
+  farming systems are NOT crops: skip them.
+- 'Region' means a geographic or agro-ecological zone, not a concept.
+- confidence reflects how explicit the statement is (0.9 explicit, 0.5 implied).
+
+Example text: "Legume cover crops fix nitrogen and raise soil organic matter. Maize depletes nitrogen."
+Example output: {"triples": [
+ {"subject": "Legume cover cropping", "subject_type": "Practice", "relation": "fixesNutrient", "object": "Nitrogen", "object_type": "Nutrient", "confidence": 0.9},
+ {"subject": "Legume cover cropping", "subject_type": "Practice", "relation": "improves", "object": "Soil organic matter", "object_type": "SoilProperty", "confidence": 0.9},
+ {"subject": "Maize", "subject_type": "Crop", "relation": "depletes", "object": "Nitrogen", "object_type": "Nutrient", "confidence": 0.9}]}"""
 
 
 def _client() -> instructor.Instructor:
@@ -107,17 +129,42 @@ def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedT
             {"role": "user", "content": text},
         ],
     )
-    return [t for t in result.triples if _is_valid(t)]
+    return [t for t in result.triples if _is_valid(t, text)]
 
 
-def _is_valid(t: ExtractedTriple) -> bool:
+def _name_ok(name: str, node_type: str) -> bool:
+    n = " ".join(name.split())
+    low = n.lower()
+    words = low.replace("-", " ").split()
+    if len(n) < 2 or len(n) > MAX_NAME_CHARS or len(words) > MAX_NAME_WORDS:
+        return False
+    if low in GENERIC_NAMES:
+        return False
+    if node_type == "Crop" and any(w in NON_CROP_WORDS for w in words):
+        return False
+    return True
+
+
+def _grounded(name: str, text: str) -> bool:
+    """True if the entity is actually in the source chunk (guards against
+    the model inventing entities from outside knowledge). Matches on any
+    significant word stem so 'Cover cropping' grounds against 'cover crops'."""
+    low = text.lower()
+    stems = [w[:5] for w in name.lower().replace("-", " ").split() if len(w) > 3]
+    return bool(stems) and all(st in low for st in stems)
+
+
+def _is_valid(t: ExtractedTriple, text: str | None = None) -> bool:
     expected = RELATION_ENDPOINTS[RelationType(t.relation)]
-    return (
-        (t.subject_type, t.object_type) == expected
-        and len(t.subject.strip()) > 1
-        and len(t.object.strip()) > 1
-        and t.subject.strip().lower() != t.object.strip().lower()
-    )
+    if (t.subject_type, t.object_type) != expected:
+        return False
+    if t.subject.strip().lower() == t.object.strip().lower():
+        return False
+    if not (_name_ok(t.subject, t.subject_type) and _name_ok(t.object, t.object_type)):
+        return False
+    if text is not None and not (_grounded(t.subject, text) and _grounded(t.object, text)):
+        return False
+    return True
 
 
 def _canon(name: str) -> str:
