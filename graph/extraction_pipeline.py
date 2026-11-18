@@ -87,6 +87,15 @@ GENERIC_NAMES = {
 NON_CROP_WORDS = {"organism", "organisms", "monoculture", "monocultures", "microbe", "microbes",
                   "bacteria", "fungi", "system", "systems", "soil", "biodiversity"}
 
+# A Practice must read like a management action. Entities typed Practice whose
+# name contains none of these stems (e.g. "Soil biodiversity") are rejected.
+PRACTICE_HINTS = (
+    "crop", "till", "rotat", "applic", "manag", "compost", "biochar", "mulch", "fertili",
+    "irrigat", "graz", "agroforest", "residue", "amend", "lim", "intercrop", "fallow",
+    "restor", "plant", "cultivat", "organic farming", "manure", "inoculat", "pasture",
+    "terrac", "contour", "drain", "sequestrat",
+)
+
 SYSTEM_PROMPT = """You extract agronomy knowledge-graph triples from text.
 Use ONLY these node types: Practice, SoilProperty, Crop, Nutrient, Region, CarbonMethodology.
 Use ONLY these relations (subject_type -> object_type):
@@ -100,6 +109,8 @@ Rules:
 - Entity names must be short noun phrases (max 5 words). Never use whole clauses.
 - 'Crop' means a cultivated plant (Maize, Soybean, Wheat). Organisms, microbes and
   farming systems are NOT crops: skip them.
+- 'Practice' means a farmer-controlled management action (e.g. Cover cropping, No-till,
+  Biochar application, Crop rotation). Soil properties, processes and organisms are NOT practices.
 - 'Region' means a geographic or agro-ecological zone, not a concept.
 - confidence reflects how explicit the statement is (0.9 explicit, 0.5 implied).
 
@@ -141,6 +152,8 @@ def _name_ok(name: str, node_type: str) -> bool:
     if low in GENERIC_NAMES:
         return False
     if node_type == "Crop" and any(w in NON_CROP_WORDS for w in words):
+        return False
+    if node_type == "Practice" and not any(h in low for h in PRACTICE_HINTS):
         return False
     return True
 
