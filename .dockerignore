@@ -1,0 +1,10 @@
+.venv
+.git
+__pycache__
+*.pyc
+.env
+data/raw
+data/processed
+data/checkpoints.sqlite*
+qdrant_data
+.pytest_cache
