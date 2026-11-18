@@ -1,0 +1,45 @@
+# CI evaluation gate (design doc 7.3).
+# Runs the unit tests and the graph-retrieval regression gate on every pull
+# request and on pushes to main. A failure blocks the merge once this check
+# is marked "required" in the repository's branch protection settings.
+#
+# Tests that need Neo4j / Qdrant / Ollama skip themselves when those
+# services are absent, so no external services (and nothing paid) are needed.
+name: eval
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Unit tests
+        run: python -m pytest tests -q
+
+      - name: Graph-retrieval regression gate (fixture)
+        # Fails the build if hybrid retrieval stops beating vector-only
+        # or drops below the minimum target hit rate.
+        run: python -m eval.graph_retrieval_precision --fixture --min-delta 0.1 --min-hybrid-target-hit 0.8
+
+      - name: Live gold-set gate
+        # No-op while eval/golden_set.json is empty; enforced once labelled
+        # queries are added (needs live services, so run locally for now).
+        if: false
+        run: python -m eval.graph_retrieval_precision --golden eval/golden_set.json --min-delta 0.0
