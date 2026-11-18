@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 from neo4j import Driver, GraphDatabase
 from qdrant_client import QdrantClient
 
+from observability import traced
 from graph.traversal import GraphTriple, LinkedEntity, format_triples, link_entities, traverse
 
 load_dotenv()
@@ -64,6 +65,7 @@ def embed_query(text: str) -> list[float]:
     return r.json()["embedding"]
 
 
+@traced("vector_search")
 def vector_search(client: QdrantClient, query: str, k: int = 5) -> list[RetrievedChunk]:
     hits = client.search(
         collection_name=QDRANT_COLLECTION,
@@ -97,6 +99,7 @@ def fuse_context(chunks: list[RetrievedChunk], triples: list[GraphTriple]) -> st
     return "\n\n".join(parts)
 
 
+@traced("hybrid_retrieve")
 def retrieve(
     query: str,
     *,
