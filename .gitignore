@@ -27,3 +27,6 @@ data/processed/
 *.json.bak
 check.json
 debug_*.json
+
+# Local run checkpoints
+data/checkpoints.sqlite*

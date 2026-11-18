@@ -98,6 +98,26 @@ def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
     return executor
 
 
+def build_pipeline_graph(
+    horizon_years: int = 3,
+    retrieve_fn: Callable[[str], dict] | None = None,
+    checkpointer=None,
+    methodology: Methodology = ILLUSTRATIVE_METHODOLOGY,
+    require_human_for_carbon: bool = False,
+    use_llm_explanations: bool = True,
+):
+    """Builds the compiled graph with the real agents wired in."""
+    if retrieve_fn is None:
+        from agents.graphrag_retriever import gather_evidence
+        retrieve_fn = gather_evidence
+    agents = Agents(
+        planner=make_planner(horizon_years),
+        executor=make_executor(horizon_years, retrieve_fn, methodology, use_llm_explanations),
+        reflector=make_reflector(require_human_for_carbon),
+    )
+    return build_graph(agents, checkpointer=checkpointer)
+
+
 def run_plan(
     goal: str,
     farm_profile: dict,
@@ -110,15 +130,8 @@ def run_plan(
     use_llm_explanations: bool = True,
 ):
     """Runs the full pipeline. Returns (final_state, graph, config)."""
-    if retrieve_fn is None:
-        from agents.graphrag_retriever import gather_evidence
-        retrieve_fn = gather_evidence
-    agents = Agents(
-        planner=make_planner(horizon_years),
-        executor=make_executor(horizon_years, retrieve_fn, methodology, use_llm_explanations),
-        reflector=make_reflector(require_human_for_carbon),
-    )
-    graph = build_graph(agents, checkpointer=checkpointer)
+    graph = build_pipeline_graph(horizon_years, retrieve_fn, checkpointer, methodology,
+                                 require_human_for_carbon, use_llm_explanations)
     cfg = {"configurable": {"thread_id": thread_id or uuid.uuid4().hex}}
     state = graph.invoke({"goal": goal, "farm_profile": farm_profile}, cfg)
     return state, graph, cfg
