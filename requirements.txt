@@ -14,12 +14,15 @@ pydantic==2.9.2
 
 # Document parsing (PDF/table-aware, per Section 4.1)
 unstructured[pdf]==0.16.5
+pdfminer.six==20231228
+pdfplumber==0.11.5
 
 # Config
 python-dotenv==1.0.1
 
 tiktoken==0.8.0
-ftfy==6.2.3pytest==8.3.3
+ftfy==6.2.3
+pytest==8.3.3
 langgraph==0.2.60
 langgraph-checkpoint-sqlite==2.0.1
 fastapi==0.115.5
