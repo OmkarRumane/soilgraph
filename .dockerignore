@@ -8,3 +8,6 @@ data/processed
 data/checkpoints.sqlite*
 qdrant_data
 .pytest_cache
+
+web/node_modules/
+web/dist/

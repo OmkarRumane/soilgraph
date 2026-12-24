@@ -19,12 +19,14 @@ Run locally:  uvicorn api.main:app --reload
 
 import os
 import secrets
+from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
 import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite import SqliteSaver
 from neo4j.exceptions import ServiceUnavailable
 from pydantic import BaseModel, Field
@@ -33,6 +35,8 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, load_methodology
 from orchestration.graph_state_machine import can_approve
 from orchestration.pipeline import build_pipeline_graph, run_plan
+
+WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 class FarmProfile(BaseModel):
@@ -173,6 +177,9 @@ def create_app(
             graph.invoke(None, cfg)
             snap = graph.get_state(cfg)
             return _response(thread_id, snap.values, bool(snap.next))
+
+    if WEB_DIST.is_dir():
+        app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")
 
     return app
 

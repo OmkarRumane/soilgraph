@@ -84,6 +84,16 @@ A run paused for sign-off is finished with `POST /plans/{id}/resume` and
 `{"approved": true}` or `{"approved": false}`. Set `SOILGRAPH_API_KEY` to require
 an `X-API-Key` header on `/plans`. Compose publishes ports on `127.0.0.1` only.
 
+### Web app
+
+```bash
+cd web && npm install && npm run build               # then open http://localhost:8000
+npm run dev                                          # or live reload on http://localhost:5173
+```
+
+The API serves the built app from `web/dist`. It has a farm form, the year-by-year
+plan with sources and carbon checks, and approve/reject for paused plans.
+
 Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)), or fetch
 open-access ones with `python -m rag.semantic_scholar "cover crop soil carbon" --limit 5`.
 Set `METHODOLOGY_FILE` to a JSON file to replace the illustrative carbon methodology.

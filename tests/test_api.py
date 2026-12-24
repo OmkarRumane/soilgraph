@@ -76,3 +76,15 @@ def test_neo4j_health_url_follows_the_driver_host(monkeypatch):
 def test_health_reports_services(tmp_path):
     h = client(tmp_path).get("/health").json()
     assert set(h) == {"qdrant", "ollama", "neo4j_http"}
+
+
+def test_built_web_app_is_served_without_hiding_the_api(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api.main
+
+    (tmp_path / "index.html").write_text("<title>SoilGraph</title>", encoding="utf-8")
+    monkeypatch.setattr(api.main, "WEB_DIST", tmp_path)
+    client = TestClient(api.main.create_app(checkpoint_db=str(tmp_path / "c.sqlite")))
+    assert "SoilGraph" in client.get("/").text
+    assert client.get("/plans/unknown").status_code == 404
