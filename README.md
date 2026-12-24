@@ -59,7 +59,7 @@ Design rules enforced in code:
 | 4 | Deterministic soil chemistry and carbon eligibility | Done (illustrative parameters) |
 | 5 | Evaluation harness | Retrieval harness and RAGAS suite written; live gold set (30-40 queries) not yet, RAGAS not yet run |
 | 6 | CI gate and Langfuse | CI runs on pull requests; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
-| 7 | Deployment | API run end to end against live services; demo walkthrough written; Docker image not yet verified |
+| 7 | Deployment | API run end to end against live services; demo walkthrough written; Docker image built and serves the web app |
 
 ## Quick start
 
