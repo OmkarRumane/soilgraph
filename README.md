@@ -5,7 +5,7 @@ carbon credit compliance planning. Hybrid GraphRAG (Neo4j + Qdrant) driven by a
 LangGraph Plan-Execute-Reflect agent loop, built only on free and open-source
 tools (Ollama, Neo4j Community, Qdrant, FastAPI, LangGraph).
 
-The full design is in [docs/DESIGN.md](docs/DESIGN.md).
+The full design is in [docs/DESIGN.md](docs/DESIGN.md). A demo script is in [docs/DEMO.md](docs/DEMO.md).
 
 ## Architecture
 
@@ -59,7 +59,7 @@ Design rules enforced in code:
 | 4 | Deterministic soil chemistry and carbon eligibility | Done (illustrative parameters) |
 | 5 | Evaluation harness | Retrieval harness and RAGAS suite written; live gold set (30-40 queries) not yet, RAGAS not yet run |
 | 6 | CI gate and Langfuse | CI runs on pull requests; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
-| 7 | Deployment | API run end to end against live services; Docker image not yet built, demo walkthrough pending |
+| 7 | Deployment | API run end to end against live services; demo walkthrough written; Docker image not yet verified |
 
 ## Quick start
 
@@ -108,6 +108,6 @@ python -m eval.ragas_suite --limit 5                  # needs live services and 
 - **Sample corpus is too thin.** The bundled sample PDF yields almost no graph triples with
   `llama3.2:3b`; add agronomy papers before judging plans or retrieval.
 - **Slow on CPU.** One plan took about 3 minutes and ingesting the sample much longer.
-- **Substring entity linking.** It misses synonyms and plurals.
+- **Substring entity linking.** It handles simple plurals but not synonyms.
 - **Embeddings** use `nomic-embed-text` via Ollama rather than the design's `bge-large-en-v1.5`.
 - **Synchronous API.** `/plans` blocks until the run completes.

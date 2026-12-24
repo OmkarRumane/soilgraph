@@ -53,3 +53,16 @@ def test_two_hop_reaches_practice_from_crop(driver):
     finally:
         with driver.session() as s:
             s.run("MATCH (n) WHERE n.name IN $names DETACH DELETE n", names=[prac, nut, crop])
+
+
+def test_plural_node_names_link_to_singular_text(driver):
+    tag = uuid.uuid4().hex[:6]
+    plural, ies = f"Zz{tag} residues", f"Zz{tag} properties"
+    with driver.session() as s:
+        s.run("MERGE (:Practice {name:$a}) MERGE (:SoilProperty {name:$b})", a=plural, b=ies)
+    try:
+        linked = link_entities(driver, f"zz{tag} residue and zz{tag} property")
+        assert {e.name for e in linked} == {plural, ies}
+    finally:
+        with driver.session() as s:
+            s.run("MATCH (n) WHERE n.name IN $names DETACH DELETE n", names=[plural, ies])

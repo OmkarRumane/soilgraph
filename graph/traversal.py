@@ -43,7 +43,7 @@ class GraphTriple:
 
 
 def link_entities(driver: Driver, text: str, limit: int = 25) -> list[LinkedEntity]:
-    """Returns graph nodes whose name appears in `text` (case-insensitive)."""
+    """Returns graph nodes whose name, or its singular, appears in `text` (case-insensitive)."""
     if not text or not text.strip():
         return []
     with driver.session() as session:
@@ -51,7 +51,11 @@ def link_entities(driver: Driver, text: str, limit: int = 25) -> list[LinkedEnti
             """
             MATCH (n)
             WHERE n.name IS NOT NULL AND size(n.name) > 2
-              AND toLower($text) CONTAINS toLower(n.name)
+            WITH n, toLower(n.name) AS name, toLower($text) AS text
+            WHERE text CONTAINS name
+               OR (size(name) > 4 AND name ENDS WITH 'ies' AND text CONTAINS left(name, size(name) - 3) + 'y')
+               OR (size(name) > 3 AND name ENDS WITH 's' AND NOT name ENDS WITH 'ss'
+                   AND text CONTAINS left(name, size(name) - 1))
             RETURN labels(n)[0] AS label, n.name AS name
             ORDER BY size(n.name) DESC
             LIMIT $limit
