@@ -1,5 +1,5 @@
 """Unit tests for triple validation (no LLM / DB required)."""
-from graph.extraction_pipeline import ExtractedTriple, _is_valid
+from graph.extraction_pipeline import ExtractedTriple, _grounded, _is_valid
 
 
 def T(s, st, rel, o, ot, c=0.9):
@@ -49,3 +49,9 @@ def test_non_action_practice_names_rejected():
 def test_action_practice_names_accepted():
     for name in ("Cover cropping", "No-till", "Biochar application", "Crop rotation", "Compost application"):
         assert _is_valid(T(name, "Practice", "fixesNutrient", "Nitrogen", "Nutrient"), f"{name} fixes nitrogen.")
+
+
+def test_short_names_ground_as_whole_words():
+    assert _grounded("pH", "Lime application raises pH.")
+    assert _grounded("CEC", "Biochar improves CEC")
+    assert not _grounded("pH", "Phosphorus is depleted")

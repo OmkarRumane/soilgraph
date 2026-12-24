@@ -22,6 +22,7 @@ Design notes:
 """
 
 import os
+import re
 from datetime import date
 from typing import Literal
 
@@ -163,8 +164,10 @@ def _grounded(name: str, text: str) -> bool:
     the model inventing entities from outside knowledge). Matches on any
     significant word stem so 'Cover cropping' grounds against 'cover crops'."""
     low = text.lower()
-    stems = [w[:5] for w in name.lower().replace("-", " ").split() if len(w) > 3]
-    return bool(stems) and all(st in low for st in stems)
+    words = name.lower().replace("-", " ").split()
+    return bool(words) and all(
+        w[:5] in low if len(w) > 3 else re.search(rf"\b{re.escape(w)}\b", low) is not None
+        for w in words)
 
 
 def _is_valid(t: ExtractedTriple, text: str | None = None) -> bool:

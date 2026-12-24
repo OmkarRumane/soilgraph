@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from api.main import create_app
+from api.main import _neo4j_http_url, create_app
 from tests.test_pipeline import FAKE_TRIPLES
 
 
@@ -45,9 +45,32 @@ def test_human_review_pause_and_resume(tmp_path):
     c = client(tmp_path)
     data = c.post("/plans", json={**BODY, "require_human_for_carbon": True}).json()
     assert data["paused_for_human_review"] is True and "sign-off" in data["escalation_reason"]
-    resumed = c.post(f"/plans/{data['thread_id']}/resume").json()
-    assert resumed["paused_for_human_review"] is False
-    assert c.post(f"/plans/{data['thread_id']}/resume").status_code == 409   # no longer paused
+    url = f"/plans/{data['thread_id']}/resume"
+    assert c.post(url).status_code == 422
+    resumed = c.post(url, json={"approved": True}).json()
+    assert resumed["paused_for_human_review"] is False and resumed["status"] == "finalized"
+    assert c.post(url, json={"approved": True}).status_code == 409   # no longer paused
+
+
+def test_human_review_can_reject(tmp_path):
+    c = client(tmp_path)
+    data = c.post("/plans", json={**BODY, "require_human_for_carbon": True}).json()
+    resumed = c.post(f"/plans/{data['thread_id']}/resume", json={"approved": False}).json()
+    assert resumed["status"] == "rejected" and resumed["paused_for_human_review"] is False
+
+
+def test_api_key_is_enforced_when_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("SOILGRAPH_API_KEY", "test-key")
+    c = client(tmp_path)
+    assert c.get("/plans/nope").status_code == 401
+    assert c.get("/plans/nope", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert c.get("/plans/nope", headers={"X-API-Key": "test-key"}).status_code == 404
+
+
+def test_neo4j_health_url_follows_the_driver_host(monkeypatch):
+    monkeypatch.delenv("NEO4J_HTTP_URL", raising=False)
+    monkeypatch.setenv("NEO4J_URI", "bolt://neo4j:7687")
+    assert _neo4j_http_url() == "http://neo4j:7474"
 
 
 def test_health_reports_services(tmp_path):

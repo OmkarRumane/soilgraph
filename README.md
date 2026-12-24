@@ -80,6 +80,10 @@ python -m rag.hybrid_retrieval "How does cover cropping affect nitrogen?"
 uvicorn api.main:app --reload                         # POST /plans, GET /plans/{id}, /health
 ```
 
+A run paused for sign-off is finished with `POST /plans/{id}/resume` and
+`{"approved": true}` or `{"approved": false}`. Set `SOILGRAPH_API_KEY` to require
+an `X-API-Key` header on `/plans`. Compose publishes ports on `127.0.0.1` only.
+
 Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)).
 
 ## Tests and evaluation

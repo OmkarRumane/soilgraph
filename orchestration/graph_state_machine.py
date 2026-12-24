@@ -42,8 +42,9 @@ class State(TypedDict, total=False):
     reflection_history: Annotated[list[dict], operator.add]
     replan_count: dict[int, int]
     excluded_practices: list[str]
-    status: str                                        # running | finalized | escalated
+    status: str                                        # running | finalized | escalated | rejected
     escalation_reason: str | None
+    human_decision: str | None                         # approve | reject
     final_plan: dict | None
 
 
@@ -64,6 +65,12 @@ class Agents:
 
 def _signature(task: dict) -> tuple:
     return (task.get("kind"), tuple(sorted((task.get("params") or {}).items())))
+
+
+def can_approve(state: State) -> bool:
+    """True when the run paused for sign-off, not because planning failed."""
+    history = state.get("reflection_history") or []
+    return bool(history) and history[-1]["decision"] == "escalate"
 
 
 def build_graph(agents: Agents, checkpointer: BaseCheckpointSaver | None = None):
@@ -142,7 +149,23 @@ def build_graph(agents: Agents, checkpointer: BaseCheckpointSaver | None = None)
     def human_review_node(state: State) -> dict:
         # Graph is compiled with interrupt_before=["human_review"]; reaching
         # this body means a human resumed the run after reviewing.
-        return {"status": "escalated"}
+        decision = state.get("human_decision")
+        if decision == "reject":
+            return {"status": "rejected", "human_decision": None}
+        if decision != "approve" or not can_approve(state):
+            return {"status": "escalated", "human_decision": None}
+        cur = state["current"]
+        plan = list(state["plan"])
+        plan[cur] = {**plan[cur], "status": "done"}
+        return {"plan": plan, "current": cur + 1, "status": "running",
+                "human_decision": None, "escalation_reason": None,
+                "reflection_history": [{"subtask": cur, "decision": "approved",
+                                        "reason": "approved by human reviewer", "exclude": []}]}
+
+    def route_after_review(state: State) -> str:
+        if state.get("status") != "running":
+            return END
+        return "finalize" if state["current"] >= len(state["plan"]) else "run_subtask"
 
     def finalize_node(state: State) -> dict:
         return {"status": "finalized",
@@ -163,6 +186,7 @@ def build_graph(agents: Agents, checkpointer: BaseCheckpointSaver | None = None)
     g.add_conditional_edges("reflect", route_after_reflect,
                             {"run_subtask": "run_subtask", "make_plan": "make_plan",
                              "human_review": "human_review", "finalize": "finalize"})
-    g.add_edge("human_review", END)
+    g.add_conditional_edges("human_review", route_after_review,
+                            {"run_subtask": "run_subtask", "finalize": "finalize", END: END})
     g.add_edge("finalize", END)
     return g.compile(checkpointer=checkpointer, interrupt_before=["human_review"])

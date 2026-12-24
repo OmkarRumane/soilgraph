@@ -61,3 +61,10 @@ def test_explain_falls_back_to_template_when_llm_unreachable(monkeypatch):
     rec = rank_practices(TRIPLES)[0]
     text = explain(rec, "improve nitrogen", timeout=2)
     assert "Cover cropping" in text and "d.pdf, p.1" in text
+
+
+def test_one_shared_word_is_not_a_climate_match():
+    t = [T("Agroforestry", "requiresClimate", "Temperate humid")]
+    assert climate_conflict(t, "Agroforestry", {"climate": "tropical humid"})
+    assert climate_conflict(t, "Agroforestry", {"climate": "temperate"}) is None
+    assert climate_conflict(t, "Agroforestry", {"region": "Midwest", "climate": "humid temperate"}) is None

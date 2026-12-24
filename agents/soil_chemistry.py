@@ -96,7 +96,7 @@ def ph_trajectory(
     """Year-by-year pH (index 0 = current) under constant lime and acidification.
 
     Each year: pH += lime effect - background acidification (N fertiliser,
-    leaching, crop removal), capped at max_ph.
+    leaching, crop removal). Liming cannot raise pH past max_ph.
     """
     _require(years >= 0, "years must be >= 0")
     _require(annual_lime_t_ha >= 0 and annual_acidification_ph >= 0, "inputs must be >= 0")
@@ -105,7 +105,7 @@ def ph_trajectory(
     lime_effect = (annual_lime_t_ha * lime_cce_percent / 100.0) / buffer_t_per_ph_unit
     ph, out = current_ph, [round(current_ph, 2)]
     for _ in range(years):
-        ph = min(max_ph, ph + lime_effect - annual_acidification_ph)
+        ph = min(max(max_ph, ph), ph + lime_effect - annual_acidification_ph)
         out.append(round(ph, 2))
     return out
 

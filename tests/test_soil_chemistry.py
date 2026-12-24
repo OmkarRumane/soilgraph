@@ -48,3 +48,7 @@ def test_soc_change_summary_co2e():
     s = soc_change_summary([30.0, 31.0, 32.0])
     assert s["annual_t_c_ha_yr"] == 1.0
     assert s["annual_t_co2e_ha_yr"] == round(CO2_PER_C, 3)
+
+
+def test_alkaline_soil_is_not_snapped_to_the_liming_cap():
+    assert ph_trajectory(8.4, 3) == [8.4, 8.35, 8.3, 8.25]

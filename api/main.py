@@ -7,7 +7,9 @@ the Plan-Execute-Reflect pipeline.
     GET  /health                 service reachability (Neo4j, Qdrant, Ollama)
     POST /plans                  run a plan; returns the thread_id and result
     GET  /plans/{thread_id}      read a checkpointed run (also paused ones)
-    POST /plans/{thread_id}/resume   resume a run paused at human review
+    POST /plans/{thread_id}/resume   approve or reject a run paused at human review
+
+When SOILGRAPH_API_KEY is set, /plans routes require it in the X-API-Key header.
 
 Runs are checkpointed in SQLite (CHECKPOINT_DB, default data/checkpoints.sqlite)
 so they can be inspected and resumed after a restart.
@@ -16,13 +18,16 @@ Run locally:  uvicorn api.main:app --reload
 """
 
 import os
+import secrets
 from typing import Callable
+from urllib.parse import urlparse
 
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import BaseModel, Field
 
+from orchestration.graph_state_machine import can_approve
 from orchestration.pipeline import build_pipeline_graph, run_plan
 
 
@@ -45,6 +50,10 @@ class PlanRequest(BaseModel):
     farm_profile: FarmProfile
     horizon_years: int = Field(3, ge=1, le=30)
     require_human_for_carbon: bool = False
+
+
+class ResumeRequest(BaseModel):
+    approved: bool
 
 
 class PlanResponse(BaseModel):
@@ -78,6 +87,17 @@ def _ping(url: str) -> bool:
         return False
 
 
+def _neo4j_http_url() -> str:
+    host = urlparse(os.environ.get("NEO4J_URI", "")).hostname or "localhost"
+    return os.environ.get("NEO4J_HTTP_URL", f"http://{host}:7474")
+
+
+def require_api_key(x_api_key: str | None = Header(None)) -> None:
+    expected = os.environ.get("SOILGRAPH_API_KEY")
+    if expected and not secrets.compare_digest((x_api_key or "").encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="invalid or missing API key")
+
+
 def create_app(
     retrieve_fn: Callable[[str], dict] | None = None,
     checkpoint_db: str | None = None,
@@ -92,10 +112,12 @@ def create_app(
         return {
             "qdrant": _ping(os.environ.get("QDRANT_URL", "http://localhost:6333") + "/collections"),
             "ollama": _ping(os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434") + "/api/tags"),
-            "neo4j_http": _ping("http://localhost:7474"),
+            "neo4j_http": _ping(_neo4j_http_url()),
         }
 
-    @app.post("/plans", response_model=PlanResponse)
+    auth = [Depends(require_api_key)]
+
+    @app.post("/plans", response_model=PlanResponse, dependencies=auth)
     def create_plan(req: PlanRequest) -> PlanResponse:
         with SqliteSaver.from_conn_string(db) as saver:
             try:
@@ -118,18 +140,21 @@ def create_app(
             raise HTTPException(status_code=404, detail="unknown thread_id")
         return graph, cfg, snap
 
-    @app.get("/plans/{thread_id}", response_model=PlanResponse)
+    @app.get("/plans/{thread_id}", response_model=PlanResponse, dependencies=auth)
     def get_plan(thread_id: str) -> PlanResponse:
         with SqliteSaver.from_conn_string(db) as saver:
             _, _, snap = _load(saver, thread_id)
             return _response(thread_id, snap.values, bool(snap.next))
 
-    @app.post("/plans/{thread_id}/resume", response_model=PlanResponse)
-    def resume_plan(thread_id: str) -> PlanResponse:
+    @app.post("/plans/{thread_id}/resume", response_model=PlanResponse, dependencies=auth)
+    def resume_plan(thread_id: str, req: ResumeRequest) -> PlanResponse:
         with SqliteSaver.from_conn_string(db) as saver:
             graph, cfg, snap = _load(saver, thread_id)
             if not snap.next:
                 raise HTTPException(status_code=409, detail="run is not paused")
+            if req.approved and not can_approve(snap.values):
+                raise HTTPException(status_code=409, detail="run cannot be approved, only rejected")
+            graph.update_state(cfg, {"human_decision": "approve" if req.approved else "reject"})
             graph.invoke(None, cfg)
             snap = graph.get_state(cfg)
             return _response(thread_id, snap.values, bool(snap.next))

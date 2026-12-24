@@ -14,15 +14,22 @@ Checks implemented:
   (design doc 3.1), via require_human_for_carbon.
 """
 
+import re
+
 from orchestration.graph_state_machine import Reflection
 
+_GENERIC_TERMS = {"and", "climate", "region", "regions", "zone", "zones", "area", "areas", "the"}
 
-def _tokens(*values: str | None) -> set[str]:
-    out: set[str] = set()
-    for v in values:
-        if v:
-            out |= {w for w in v.lower().replace("-", " ").split() if len(w) > 2}
-    return out
+
+def _tokens(value: str | None) -> set[str]:
+    text = re.sub(r"\b(sub|semi)[- ]", r"\1", (value or "").lower())
+    return {w for w in re.findall(r"[a-z]+", text) if len(w) > 2} - _GENERIC_TERMS
+
+
+def _compatible(required: str, farm_profile: dict) -> bool:
+    need = _tokens(required)
+    region, climate = _tokens(farm_profile.get("region")), _tokens(farm_profile.get("climate"))
+    return bool(need) and (need <= region | climate or any(t and t <= need for t in (region, climate)))
 
 
 def climate_conflict(triples: list[dict], practice: str, farm_profile: dict) -> str | None:
@@ -36,12 +43,10 @@ def climate_conflict(triples: list[dict], practice: str, farm_profile: dict) -> 
                 and t["subject"].strip().lower() == practice.strip().lower()]
     if not required:
         return None
-    farm = _tokens(farm_profile.get("region"), farm_profile.get("climate"))
-    if not farm:
+    if not (_tokens(farm_profile.get("region")) | _tokens(farm_profile.get("climate"))):
         return None
-    for region in required:
-        if _tokens(region) & farm:
-            return None
+    if any(_compatible(region, farm_profile) for region in required):
+        return None
     return (f"{practice} requires climate/region {sorted(set(required))} but the farm is "
             f"{farm_profile.get('region') or farm_profile.get('climate')}")
 
