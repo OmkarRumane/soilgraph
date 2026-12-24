@@ -17,7 +17,7 @@ from typing import Callable
 from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, Methodology, PlanPractice, evaluate
 from agents.planner import make_planner, ollama_plan
 from agents.recommender import explain, rank_practices
-from agents.reflect import make_reflector
+from agents.reflect import climate_conflict, make_reflector
 from agents.soil_chemistry import (lime_requirement_t_ha, nutrient_balance, ph_trajectory,
                                    soc_change_summary, soc_stock_t_ha, soc_trajectory)
 from observability import traced
@@ -30,6 +30,27 @@ ASSUMED_CARBON_INPUT_UPLIFT = {
 }
 DEFAULT_BASELINE_CARBON_INPUT = 3.0   # t C/ha/yr, overridable via farm_profile
 HUMIFICATION_FRACTION = 0.15          # share of carbon input stabilised as SOC (assumption)
+MAX_SEQUENCED_PRACTICES = 3
+
+
+def _schedule(ranked: list, triples: list[dict], farm_profile: dict, horizon_years: int) -> list[dict]:
+    """One new practice per year, best supported first, skipping climate conflicts."""
+    viable = ranked[:1] + [r for r in ranked[1:]
+                           if not climate_conflict(triples, r.practice, farm_profile)]
+    limit = max(1, min(MAX_SEQUENCED_PRACTICES, horizon_years))
+    return [{"practice": r.practice, "start_year": year, "score": r.score, "citations": r.citations}
+            for year, r in enumerate(viable[:limit], start=1)]
+
+
+def _soc_path(stock: float, horizon_years: int, base: float, decay_rate: float,
+              schedule: list[dict]) -> list[float]:
+    path = [round(stock, 3)]
+    for year in range(1, horizon_years + 1):
+        uplift = sum(ASSUMED_CARBON_INPUT_UPLIFT.get(s["practice"].lower(), 0.0)
+                     for s in schedule if s["start_year"] <= year)
+        path.append(soc_trajectory(path[-1], 1, base + uplift, humification_fraction=HUMIFICATION_FRACTION,
+                                   decay_rate=decay_rate)[-1])
+    return path
 
 
 def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
@@ -60,25 +81,33 @@ def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
                 f"{top.practice} (score {top.score}); sources: {'; '.join(top.citations)}"
             return {"practice": top.practice, "score": top.score, "paths": top.paths,
                     "citations": top.citations, "explanation": text,
-                    "alternatives": [r.practice for r in ranked[1:4]],
+                    "schedule": (schedule := _schedule(ranked, ev["triples"], fp, horizon_years)),
+                    "alternatives": [r.practice for r in ranked[1:4]
+                                     if r.practice not in {s["practice"] for s in schedule}],
                     "triples": ev["triples"], "evidence": [ev]}
 
         practice = next((r["practice"] for r in results.values() if r.get("practice")), None)
+        schedule = next((r["schedule"] for r in results.values() if r.get("schedule")), [])
         if kind == "chemistry":
             base = fp.get("baseline_carbon_input_t_ha", DEFAULT_BASELINE_CARBON_INPUT)
-            uplift = ASSUMED_CARBON_INPUT_UPLIFT.get((practice or "").lower(), 0.0)
             stock = soc_stock_t_ha(fp["soc_percent"], fp.get("bulk_density", 1.3))
             # Assume current management holds SOC steady (equilibrium baseline):
             # choose decay k so that h*base/k == current stock. Only the practice
             # uplift then changes the trajectory.
             h = HUMIFICATION_FRACTION
             k = min(max(h * base / stock, 1e-4), 0.99) if stock > 0 else 0.02
-            traj = soc_trajectory(stock, horizon_years, base + uplift,
-                                  humification_fraction=h, decay_rate=k)
+            traj = _soc_path(stock, horizon_years, base, k, schedule)
+            rates, previous = {}, 0.0
+            for i, step in enumerate(schedule, start=1):
+                gain = soc_change_summary(_soc_path(stock, horizon_years, base, k, schedule[:i]))
+                rates[step["practice"]] = round(gain["annual_t_co2e_ha_yr"] - previous, 3)
+                previous = gain["annual_t_co2e_ha_yr"]
             summ = soc_change_summary(traj) if horizon_years >= 1 else {}
-            out = {"soc_trajectory_t_c_ha": traj, **summ,
-                   "assumptions": [f"carbon input uplift for {practice}: {uplift} t C/ha/yr "
-                                   f"(illustrative placeholder)",
+            out = {"soc_trajectory_t_c_ha": traj, **summ, "practice_rates_t_co2e_ha_yr": rates,
+                   "assumptions": [*(f"carbon input uplift for {s['practice']}: "
+                                     f"{ASSUMED_CARBON_INPUT_UPLIFT.get(s['practice'].lower(), 0.0)} t C/ha/yr "
+                                     f"from year {s['start_year']} (illustrative placeholder)" for s in schedule),
+                                   "uplifts of stacked practices are assumed to add up",
                                    f"baseline carbon input: {base} t C/ha/yr",
                                    f"baseline assumed at SOC equilibrium (decay rate calibrated to "
                                    f"{round(k, 5)}/yr, humification {h})"]}
@@ -92,8 +121,10 @@ def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
 
         if kind == "carbon":
             chem = next((r for r in results.values() if "soc_trajectory_t_c_ha" in r), {})
-            rate = chem.get("annual_t_co2e_ha_yr", 0.0)
-            rep = evaluate([PlanPractice(practice or "unknown", fp.get("area_ha", 0.0), rate)],
+            area = fp.get("area_ha", 0.0)
+            planned = [PlanPractice(name, area, rate)
+                       for name, rate in chem.get("practice_rates_t_co2e_ha_yr", {}).items()]
+            rep = evaluate(planned or [PlanPractice(practice or "unknown", area, 0.0)],
                            horizon_years, set(fp.get("evidence", [])), methodology)
             return {"status": rep.status.value, "net_tco2e_per_year": rep.net_tco2e_per_year,
                     "total_net_credits": rep.total_net_credits, "missing_evidence": rep.missing_evidence,

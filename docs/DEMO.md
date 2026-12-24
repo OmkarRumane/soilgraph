@@ -27,7 +27,7 @@ Open http://localhost:8000/docs, choose `POST /plans` and send:
 The response pauses with `paused_for_human_review: true`. Point out:
 
 - `plan`: the four stages and their state.
-- `results`: the chosen practice with its graph paths and citations, and the soil
+- `results`: the year-by-year `schedule`, the chosen practice with its graph paths and citations, and the soil
   figures computed in Python rather than by the model.
 - `escalation_reason`: why a person has to decide.
 

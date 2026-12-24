@@ -64,3 +64,23 @@ def test_no_evidence_escalates_instead_of_looping():
     empty = lambda q: {"query": q, "passages": [], "triples": [], "entities": [], "context": ""}
     state, _, _ = run_plan("goal", FARM, retrieve_fn=empty, use_llm_explanations=False)
     assert state["status"] == "escalated"
+
+
+def test_plan_sequences_compatible_practices_and_scores_them_together():
+    triples = FAKE_TRIPLES + [T("No-till", "improves", "Soil organic matter", 0.5, "usda.pdf, p.4")]
+    retrieve = lambda q: {"query": q, "passages": [], "triples": triples, "entities": [], "context": ""}
+    state, _, _ = run_plan("Raise soil organic carbon", FARM, horizon_years=5,
+                           retrieve_fn=retrieve, use_llm_explanations=False)
+    schedule = state["subtask_results"][1]["schedule"]
+    assert [(s["practice"], s["start_year"]) for s in schedule] == [("Cover cropping", 1), ("No-till", 2)]
+    chem = state["subtask_results"][2]
+    rates = chem["practice_rates_t_co2e_ha_yr"]
+    assert set(rates) == {"Cover cropping", "No-till"} and all(r > 0 for r in rates.values())
+    assert abs(sum(rates.values()) - chem["annual_t_co2e_ha_yr"]) < 0.01
+
+
+def test_schedule_never_exceeds_the_horizon():
+    triples = FAKE_TRIPLES + [T("No-till", "improves", "Soil organic matter", 0.5, "usda.pdf, p.4")]
+    retrieve = lambda q: {"query": q, "passages": [], "triples": triples, "entities": [], "context": ""}
+    state, _, _ = run_plan("goal", FARM, horizon_years=1, retrieve_fn=retrieve, use_llm_explanations=False)
+    assert [s["start_year"] for s in state["subtask_results"][1]["schedule"]] == [1]
