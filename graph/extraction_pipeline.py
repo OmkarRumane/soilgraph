@@ -185,6 +185,11 @@ def _name_ok(name: str, node_type: str) -> bool:
     return True
 
 
+def is_practice_name(name: str) -> bool:
+    """True if the name reads like a farmer-controlled management action."""
+    return _name_ok(name, "Practice")
+
+
 def _grounded(name: str, text: str) -> bool:
     """True if the entity is actually in the source chunk (guards against
     the model inventing entities from outside knowledge). Matches on any

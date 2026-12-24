@@ -59,6 +59,7 @@ export interface Plan {
   thread_id: string
   status: string
   paused_for_human_review: boolean
+  can_approve: boolean
   escalation_reason: string | null
   results: Record<string, Result>
   reflections: { decision: string; reason: string }[]

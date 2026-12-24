@@ -69,6 +69,7 @@ class PlanResponse(BaseModel):
     thread_id: str
     status: str
     paused_for_human_review: bool = False
+    can_approve: bool = False
     escalation_reason: str | None = None
     plan: list[dict] = []
     results: dict = {}
@@ -89,6 +90,7 @@ def _response(thread_id: str, values: dict, paused: bool) -> PlanResponse:
         thread_id=thread_id,
         status=values.get("status", "unknown"),
         paused_for_human_review=paused,
+        can_approve=paused and can_approve(values),
         escalation_reason=values.get("escalation_reason"),
         plan=values.get("plan", []),
         results={str(k): v for k, v in values.get("subtask_results", {}).items()},

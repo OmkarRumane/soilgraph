@@ -105,3 +105,15 @@ def test_saved_plans_are_listed_newest_first(tmp_path):
     listed = client.get("/plans").json()
     assert [p["thread_id"] for p in listed] == [second, first]
     assert listed[0]["goal"] == "second goal" and listed[0]["status"] == "escalated"
+
+
+def test_incomplete_paused_plan_says_it_cannot_be_approved(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api.main import create_app
+
+    empty = lambda q: {"query": q, "passages": [], "triples": [], "entities": [], "context": ""}
+    client = TestClient(create_app(retrieve_fn=empty, checkpoint_db=str(tmp_path / "c.sqlite"),
+                                   use_llm_explanations=False))
+    plan = client.post("/plans", json={"goal": "a goal", "farm_profile": {"soc_percent": 1.0, "area_ha": 5}}).json()
+    assert plan["paused_for_human_review"] and not plan["can_approve"]

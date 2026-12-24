@@ -14,9 +14,11 @@ practices rejected so far. That makes it materially different from the failed
 subtask, which the state machine requires (replan, not retry).
 """
 
+import json
 import os
 from typing import Callable, Literal
 
+import requests
 from pydantic import BaseModel, Field, ValidationError
 
 from observability import traced
@@ -48,27 +50,22 @@ def default_plan(goal: str, horizon_years: int) -> list[dict]:
 @traced("planner_llm")
 def ollama_plan(goal: str, horizon_years: int) -> dict:
     """Asks the local Ollama model for stage descriptions tailored to the goal."""
-    import instructor
-    from openai import OpenAI
-
     base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
-    client = instructor.from_openai(
-        OpenAI(base_url=f"{base}/v1", api_key="ollama", timeout=120, max_retries=0),
-        mode=instructor.Mode.JSON)
-    plan = client.chat.completions.create(
-        model=os.environ.get("OLLAMA_MODEL", "llama3.2:3b"),
-        response_model=PlanSpec,
-        max_retries=1,
-        temperature=0,
-        messages=[
+    r = requests.post(f"{base}/v1/chat/completions", timeout=150, json={
+        "model": os.environ.get("OLLAMA_MODEL", "llama3.2:3b"),
+        "temperature": 0,
+        "max_tokens": 400,
+        "response_format": {"type": "json_object"},
+        "messages": [
             {"role": "system", "content":
-             "Plan a regenerative soil transition. Return exactly four subtasks with kind, in "
-             f"this order: {', '.join(REQUIRED_ORDER)}. Give each a one-sentence description "
-             "specific to the goal. Leave params empty."},
+             'Plan a regenerative soil transition. Return JSON {"subtasks": [{"kind": ..., '
+             '"description": ...}]} with exactly four subtasks with kind, in this order: '
+             f"{', '.join(REQUIRED_ORDER)}. Give each a one-sentence description specific to the goal."},
             {"role": "user", "content": f"Goal: {goal}\nHorizon: {horizon_years} years"},
         ],
-    )
-    return plan.model_dump()
+    })
+    r.raise_for_status()
+    return json.loads(r.json()["choices"][0]["message"]["content"])
 
 
 def _validated(raw: object) -> list[dict] | None:

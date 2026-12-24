@@ -54,9 +54,10 @@ onMounted(() => run(() => getPlan(props.id)))
     </div>
 
     <div v-if="plan.paused_for_human_review" class="notice">
-      <p><strong>Waiting for your decision.</strong> {{ plan.escalation_reason }}</p>
+      <p v-if="plan.can_approve"><strong>Waiting for your decision.</strong> Check the plan and the carbon result, then approve or reject it.</p>
+      <p v-else><strong>We could not complete this plan.</strong> The available documents did not support a suitable practice. You can reject it and try again with different details.</p>
       <template v-if="pending === null">
-        <button type="button" :disabled="busy" @click="pending = true">Approve</button>
+        <button v-if="plan.can_approve" type="button" :disabled="busy" @click="pending = true">Approve</button>
         <button type="button" class="danger" :disabled="busy" @click="pending = false">Reject</button>
       </template>
       <template v-else>
