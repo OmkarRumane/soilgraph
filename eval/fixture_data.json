@@ -1,0 +1,25 @@
+{
+  "_comment": "Tiny synthetic fixture for CI. NOT real agronomy data; it exists to exercise the harness and to show the vector-only vs vector+graph gap on queries whose answer shares no words with the question.",
+  "passages": [
+    "Nitrogen is depleted quickly under continuous maize production in many fields.",
+    "Cover cropping with legumes adds biomass and fixes atmospheric nitrogen before the next crop.",
+    "Soil pH below 5.5 limits phosphorus availability in acidic soils.",
+    "Liming raises pH and restores phosphorus availability in acidic soils.",
+    "No-till reduces erosion and keeps residue on the surface."
+  ],
+  "triples": [
+    ["Maize", "depletes", "Nitrogen"],
+    ["Nitrogen", "fixedBy", "Legume cover cropping"],
+    ["Legume cover cropping", "improves", "Soil organic matter"],
+    ["Phosphorus", "fixedBy", "Liming"],
+    ["No-till", "improves", "Soil structure"]
+  ],
+  "golden": [
+    {"query": "How do we handle nitrogen depletion from maize?", "target": "Legume cover cropping",
+     "gold_triples": [["Maize", "depletes", "Nitrogen"], ["Nitrogen", "fixedBy", "Legume cover cropping"]]},
+    {"query": "What helps soil organic matter after maize?", "target": "Legume cover cropping",
+     "gold_triples": [["Legume cover cropping", "improves", "Soil organic matter"]]},
+    {"query": "Which practice improves soil structure?", "target": "No-till",
+     "gold_triples": [["No-till", "improves", "Soil structure"]]}
+  ]
+}

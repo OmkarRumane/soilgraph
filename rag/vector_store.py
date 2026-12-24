@@ -13,18 +13,20 @@ more efficient than one call per point.
 """
 
 import os
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (Distance, FieldCondition, Filter, FilterSelector, MatchAny,
+                                  PointStruct, VectorParams)
 
 from rag.chunking import Chunk
 
 load_dotenv()
 
-_MOJIBAKE_MARKERS = ("Â", "â€", "Ã¢")  # extend if new patterns surface
+_MOJIBAKE_MARKERS = ("Â·", "Â ", "â€", "Ã¢")  # extend if new patterns surface
 
 def _assert_clean(chunk: Chunk) -> None:
     for marker in _MOJIBAKE_MARKERS:
@@ -98,11 +100,11 @@ def ensure_collection(client: QdrantClient) -> None:
 def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]]) -> None:
     """Writes (chunk, vector) pairs into Qdrant in batches."""
     points = []
-    for idx, (chunk, vector) in enumerate(embedded):
+    for chunk, vector in embedded:
         _assert_clean(chunk)
         points.append(
             PointStruct(
-                id=idx,
+                id=str(uuid.uuid5(uuid.NAMESPACE_URL, chunk.chunk_id)),
                 vector=vector,
                 payload={
                     "chunk_id": chunk.chunk_id,
@@ -115,6 +117,11 @@ def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]
                 },
             )
         )
+
+    documents = sorted({chunk.source_document for chunk, _ in embedded})
+    if documents:
+        client.delete(collection_name=QDRANT_COLLECTION, points_selector=FilterSelector(filter=Filter(
+            must=[FieldCondition(key="source_document", match=MatchAny(any=documents))])))
 
     for i in range(0, len(points), QDRANT_BATCH_SIZE):
         batch = points[i : i + QDRANT_BATCH_SIZE]

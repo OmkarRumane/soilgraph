@@ -22,3 +22,11 @@ qdrant_data/
 # Source documents (large, third-party — not committed)
 data/raw/
 data/processed/
+
+# Debug/scratch artifacts
+*.json.bak
+check.json
+debug_*.json
+
+# Local run checkpoints
+data/checkpoints.sqlite*
