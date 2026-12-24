@@ -91,8 +91,9 @@ cd web && npm install && npm run build               # then open http://localhos
 npm run dev                                          # or live reload on http://localhost:5173
 ```
 
-The API serves the built app from `web/dist`. It has a farm form, the year-by-year
-plan with sources and carbon checks, and approve/reject for paused plans.
+The API serves the built app from `web/dist`. It has a home page, a step-by-step
+new plan form, a searchable list of saved plans, a plan page with forecast charts,
+carbon checks, sources and approve/reject, and a help page.
 
 Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)), or fetch
 open-access ones with `python -m rag.semantic_scholar "cover crop soil carbon" --limit 5`.

@@ -1,3 +1,5 @@
+import { apiKey } from './store'
+
 export interface FarmProfile {
   region?: string
   climate?: string
@@ -63,25 +65,43 @@ export interface Plan {
   excluded_practices: string[]
 }
 
-async function call(path: string, apiKey: string, body?: unknown): Promise<Plan> {
+export interface PlanSummary {
+  thread_id: string
+  goal: string
+  status: string
+  paused_for_human_review: boolean
+  updated_at: string
+}
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (apiKey) headers['X-API-Key'] = apiKey
-  const response = await fetch(path, {
-    method: body ? 'POST' : 'GET',
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  })
+  if (apiKey.value) headers['X-API-Key'] = apiKey.value
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new Error('Could not reach the SoilGraph server. Check that it is running.')
+  }
   const data = await response.json().catch(() => null)
   if (!response.ok) {
+    if (response.status === 401) throw new Error('This server needs an API key. Add it on the Help page.')
     const detail = data?.detail
     throw new Error(typeof detail === 'string' ? detail : `Request failed (${response.status})`)
   }
-  return data as Plan
+  return data as T
 }
 
-export const createPlan = (request: PlanRequest, apiKey: string) => call('/plans', apiKey, request)
+export const createPlan = (request: PlanRequest) => call<Plan>('/plans', request)
 
-export const getPlan = (id: string, apiKey: string) => call(`/plans/${encodeURIComponent(id)}`, apiKey)
+export const listPlans = () => call<PlanSummary[]>('/plans')
 
-export const resumePlan = (id: string, approved: boolean, apiKey: string) =>
-  call(`/plans/${encodeURIComponent(id)}/resume`, apiKey, { approved })
+export const getPlan = (id: string) => call<Plan>(`/plans/${encodeURIComponent(id)}`)
+
+export const resumePlan = (id: string, approved: boolean) =>
+  call<Plan>(`/plans/${encodeURIComponent(id)}/resume`, { approved })
+
+export const getHealth = () => call<Record<string, boolean>>('/health')

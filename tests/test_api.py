@@ -88,3 +88,20 @@ def test_built_web_app_is_served_without_hiding_the_api(tmp_path, monkeypatch):
     client = TestClient(api.main.create_app(checkpoint_db=str(tmp_path / "c.sqlite")))
     assert "SoilGraph" in client.get("/").text
     assert client.get("/plans/unknown").status_code == 404
+
+
+def test_saved_plans_are_listed_newest_first(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from api.main import create_app
+
+    empty = lambda q: {"query": q, "passages": [], "triples": [], "entities": [], "context": ""}
+    client = TestClient(create_app(retrieve_fn=empty, checkpoint_db=str(tmp_path / "c.sqlite"),
+                                   use_llm_explanations=False))
+    assert client.get("/plans").json() == []
+    farm = {"soc_percent": 1.0, "area_ha": 5}
+    first = client.post("/plans", json={"goal": "first goal", "farm_profile": farm}).json()["thread_id"]
+    second = client.post("/plans", json={"goal": "second goal", "farm_profile": farm}).json()["thread_id"]
+    listed = client.get("/plans").json()
+    assert [p["thread_id"] for p in listed] == [second, first]
+    assert listed[0]["goal"] == "second goal" and listed[0]["status"] == "escalated"
