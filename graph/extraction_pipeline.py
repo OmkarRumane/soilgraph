@@ -38,6 +38,8 @@ load_dotenv()
 
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 EXTRACTION_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
+REQUEST_TIMEOUT_S = 600
+MAX_OUTPUT_TOKENS = 1024
 
 NodeType = Literal[
     "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology",
@@ -141,7 +143,8 @@ Example output: {"triples": [
 
 def _client() -> instructor.Instructor:
     return instructor.from_openai(
-        OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama"),
+        OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama",
+               timeout=REQUEST_TIMEOUT_S, max_retries=0),
         mode=instructor.Mode.JSON,
     )
 
@@ -152,7 +155,8 @@ def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedT
     result = client.chat.completions.create(
         model=EXTRACTION_MODEL,
         response_model=ExtractionResult,
-        max_retries=2,
+        max_retries=1,
+        max_tokens=MAX_OUTPUT_TOKENS,
         temperature=0,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
