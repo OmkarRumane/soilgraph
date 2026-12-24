@@ -23,10 +23,14 @@ from typing import Callable
 from urllib.parse import urlparse
 
 import requests
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from langgraph.checkpoint.sqlite import SqliteSaver
+from neo4j.exceptions import ServiceUnavailable
 from pydantic import BaseModel, Field
+from qdrant_client.http.exceptions import ResponseHandlingException
 
+from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, load_methodology
 from orchestration.graph_state_machine import can_approve
 from orchestration.pipeline import build_pipeline_graph, run_plan
 
@@ -48,7 +52,7 @@ class FarmProfile(BaseModel):
 class PlanRequest(BaseModel):
     goal: str = Field(..., min_length=5)
     farm_profile: FarmProfile
-    horizon_years: int = Field(3, ge=1, le=30)
+    horizon_years: int = Field(5, ge=1, le=30)
     require_human_for_carbon: bool = False
 
 
@@ -115,6 +119,16 @@ def create_app(
             "neo4j_http": _ping(_neo4j_http_url()),
         }
 
+    methodology_file = os.environ.get("METHODOLOGY_FILE")
+    methodology = load_methodology(methodology_file) if methodology_file else ILLUSTRATIVE_METHODOLOGY
+
+    def unavailable(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(status_code=503,
+                            content={"detail": f"a backing service is unavailable ({type(exc).__name__})"})
+
+    for error in (requests.ConnectionError, requests.Timeout, ServiceUnavailable, ResponseHandlingException):
+        app.add_exception_handler(error, unavailable)
+
     auth = [Depends(require_api_key)]
 
     @app.post("/plans", response_model=PlanResponse, dependencies=auth)
@@ -123,7 +137,7 @@ def create_app(
             try:
                 state, graph, cfg = run_plan(
                     req.goal, req.farm_profile.model_dump(exclude_none=True), req.horizon_years,
-                    retrieve_fn=retrieve_fn, checkpointer=saver,
+                    retrieve_fn=retrieve_fn, checkpointer=saver, methodology=methodology,
                     require_human_for_carbon=req.require_human_for_carbon,
                     use_llm_explanations=use_llm_explanations)
             except ValueError as e:
@@ -133,6 +147,7 @@ def create_app(
 
     def _load(saver, thread_id: str):
         graph = build_pipeline_graph(retrieve_fn=retrieve_fn, checkpointer=saver,
+                                     methodology=methodology,
                                      use_llm_explanations=use_llm_explanations)
         cfg = {"configurable": {"thread_id": thread_id}}
         snap = graph.get_state(cfg)

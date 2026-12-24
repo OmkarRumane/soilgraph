@@ -26,7 +26,7 @@ def _tokens(value: str | None) -> set[str]:
     return {w for w in re.findall(r"[a-z]+", text) if len(w) > 2} - _GENERIC_TERMS
 
 
-def _compatible(required: str, farm_profile: dict) -> bool:
+def compatible(required: str, farm_profile: dict) -> bool:
     need = _tokens(required)
     region, climate = _tokens(farm_profile.get("region")), _tokens(farm_profile.get("climate"))
     return bool(need) and (need <= region | climate or any(t and t <= need for t in (region, climate)))
@@ -45,7 +45,7 @@ def climate_conflict(triples: list[dict], practice: str, farm_profile: dict) -> 
         return None
     if not (_tokens(farm_profile.get("region")) | _tokens(farm_profile.get("climate"))):
         return None
-    if any(_compatible(region, farm_profile) for region in required):
+    if any(compatible(region, farm_profile) for region in required):
         return None
     return (f"{practice} requires climate/region {sorted(set(required))} but the farm is "
             f"{farm_profile.get('region') or farm_profile.get('climate')}")

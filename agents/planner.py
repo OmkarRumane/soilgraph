@@ -14,9 +14,12 @@ practices rejected so far. That makes it materially different from the failed
 subtask, which the state machine requires (replan, not retry).
 """
 
+import os
 from typing import Callable, Literal
 
 from pydantic import BaseModel, Field, ValidationError
+
+from observability import traced
 
 Kind = Literal["assess", "select_practice", "chemistry", "carbon"]
 REQUIRED_ORDER: tuple[str, ...] = ("assess", "select_practice", "chemistry", "carbon")
@@ -42,6 +45,32 @@ def default_plan(goal: str, horizon_years: int) -> list[dict]:
     return [{"kind": k, "description": texts[k], "params": {}} for k in REQUIRED_ORDER]
 
 
+@traced("planner_llm")
+def ollama_plan(goal: str, horizon_years: int) -> dict:
+    """Asks the local Ollama model for stage descriptions tailored to the goal."""
+    import instructor
+    from openai import OpenAI
+
+    base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+    client = instructor.from_openai(
+        OpenAI(base_url=f"{base}/v1", api_key="ollama", timeout=120, max_retries=0),
+        mode=instructor.Mode.JSON)
+    plan = client.chat.completions.create(
+        model=os.environ.get("OLLAMA_MODEL", "llama3.2:3b"),
+        response_model=PlanSpec,
+        max_retries=1,
+        temperature=0,
+        messages=[
+            {"role": "system", "content":
+             "Plan a regenerative soil transition. Return exactly four subtasks with kind, in "
+             f"this order: {', '.join(REQUIRED_ORDER)}. Give each a one-sentence description "
+             "specific to the goal. Leave params empty."},
+            {"role": "user", "content": f"Goal: {goal}\nHorizon: {horizon_years} years"},
+        ],
+    )
+    return plan.model_dump()
+
+
 def _validated(raw: object) -> list[dict] | None:
     try:
         plan = PlanSpec.model_validate(raw)
@@ -51,7 +80,7 @@ def _validated(raw: object) -> list[dict] | None:
     # Must contain every stage, in order (extra repeated stages are not allowed).
     if kinds != list(REQUIRED_ORDER):
         return None
-    return [s.model_dump() for s in plan.subtasks]
+    return [{**s.model_dump(), "params": {}} for s in plan.subtasks]
 
 
 def make_planner(
@@ -64,10 +93,13 @@ def make_planner(
             cur = state["current"]
             failed = state["plan"][cur]
             excluded = ",".join(sorted(state.get("excluded_practices", [])))
+            params = {**failed.get("params", {}), "exclude": excluded}
+            if not excluded:
+                params["scope"] = "goal_only"
             return [{
                 "kind": failed["kind"],
                 "description": f"{failed['description']} (excluding: {excluded or 'none'})",
-                "params": {**failed.get("params", {}), "exclude": excluded},
+                "params": params,
             }]
         if llm_plan is not None:
             try:

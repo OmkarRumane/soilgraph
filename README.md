@@ -57,9 +57,9 @@ Design rules enforced in code:
 | 2 | Hybrid retrieval (`rag/hybrid_retrieval.py`, `graph/traversal.py`) | Done |
 | 3 | Plan-Execute-Reflect state machine and agents | Done (tested with stubs and a fake retriever) |
 | 4 | Deterministic soil chemistry and carbon eligibility | Done (illustrative parameters) |
-| 5 | Evaluation harness | Harness done; live gold set (30-40 queries) and RAGAS not yet |
-| 6 | CI gate and Langfuse | Workflow written, not yet run on GitHub; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
-| 7 | Deployment | API and Docker image added; demo walkthrough pending |
+| 5 | Evaluation harness | Retrieval harness and RAGAS suite written; live gold set (30-40 queries) not yet, RAGAS not yet run |
+| 6 | CI gate and Langfuse | CI runs on pull requests; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
+| 7 | Deployment | API run end to end against live services; Docker image not yet built, demo walkthrough pending |
 
 ## Quick start
 
@@ -84,13 +84,17 @@ A run paused for sign-off is finished with `POST /plans/{id}/resume` and
 `{"approved": true}` or `{"approved": false}`. Set `SOILGRAPH_API_KEY` to require
 an `X-API-Key` header on `/plans`. Compose publishes ports on `127.0.0.1` only.
 
-Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)).
+Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)), or fetch
+open-access ones with `python -m rag.semantic_scholar "cover crop soil carbon" --limit 5`.
+Set `METHODOLOGY_FILE` to a JSON file to replace the illustrative carbon methodology.
 
 ## Tests and evaluation
 
 ```bash
 python -m pytest tests -q                             # service-dependent tests skip if services are down
 python -m eval.graph_retrieval_precision --fixture    # vector-only vs vector+graph on a synthetic fixture
+pip install -r requirements.txt -r requirements-eval.txt
+python -m eval.ragas_suite --limit 5                  # needs live services and a non-empty gold set
 ```
 
 ## Limitations (read before trusting outputs)
@@ -101,6 +105,9 @@ python -m eval.graph_retrieval_precision --fixture    # vector-only vs vector+gr
   schema, grounding and name checks, but recall is limited. Use a larger free model if hardware allows.
 - **Eval fixture is synthetic.** The fixture shows the harness works; it is not a measurement of
   real retrieval quality. The live gold set still needs to be labelled.
+- **Sample corpus is too thin.** The bundled sample PDF yields almost no graph triples with
+  `llama3.2:3b`; add agronomy papers before judging plans or retrieval.
+- **Slow on CPU.** One plan took about 3 minutes and ingesting the sample much longer.
 - **Substring entity linking.** It misses synonyms and plurals.
 - **Embeddings** use `nomic-embed-text` via Ollama rather than the design's `bge-large-en-v1.5`.
 - **Synchronous API.** `/plans` blocks until the run completes.

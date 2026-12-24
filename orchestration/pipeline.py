@@ -15,7 +15,7 @@ import uuid
 from typing import Callable
 
 from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, Methodology, PlanPractice, evaluate
-from agents.planner import make_planner
+from agents.planner import make_planner, ollama_plan
 from agents.recommender import explain, rank_practices
 from agents.reflect import make_reflector
 from agents.soil_chemistry import (lime_requirement_t_ha, nutrient_balance, ph_trajectory,
@@ -48,9 +48,11 @@ def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
 
         if kind == "select_practice":
             query = f"{state['goal']} {fp.get('region', '')} {fp.get('climate', '')}".strip()
+            if task.get("params", {}).get("scope") == "goal_only":
+                query = state["goal"]
             ev = retrieve_fn(query)
             excluded = [e for e in task.get("params", {}).get("exclude", "").split(",") if e]
-            ranked = rank_practices(ev["triples"], excluded=excluded)
+            ranked = rank_practices(ev["triples"], excluded=excluded, farm_profile=fp)
             if not ranked:
                 return {"practice": None, "triples": ev["triples"], "evidence": [ev]}
             top = ranked[0]
@@ -107,13 +109,15 @@ def build_pipeline_graph(
     methodology: Methodology = ILLUSTRATIVE_METHODOLOGY,
     require_human_for_carbon: bool = False,
     use_llm_explanations: bool = True,
+    use_llm_planner: bool | None = None,
 ):
     """Builds the compiled graph with the real agents wired in."""
     if retrieve_fn is None:
         from agents.graphrag_retriever import gather_evidence
         retrieve_fn = gather_evidence
     agents = Agents(
-        planner=make_planner(horizon_years),
+        planner=make_planner(horizon_years, ollama_plan if (
+            use_llm_explanations if use_llm_planner is None else use_llm_planner) else None),
         executor=make_executor(horizon_years, retrieve_fn, methodology, use_llm_explanations),
         reflector=make_reflector(require_human_for_carbon),
     )

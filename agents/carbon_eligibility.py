@@ -15,8 +15,10 @@ Every evaluation returns a full audit trail (one Check per rule with the
 inputs it used), supporting MRV-style traceability (design doc 6.3).
 """
 
+import json
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 
 
 class Status(str, Enum):
@@ -53,6 +55,14 @@ ILLUSTRATIVE_METHODOLOGY = Methodology(
                                  "management records"}),
     illustrative=True,
 )
+
+
+def load_methodology(path: str) -> Methodology:
+    """Reads registry parameters from a JSON file whose keys match Methodology."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    for key in ("eligible_practices", "required_evidence"):
+        data[key] = frozenset(item.strip().lower() for item in data[key])
+    return Methodology(**data)
 
 
 @dataclass(frozen=True)

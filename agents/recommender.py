@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 import requests
 
+from agents.reflect import compatible
 from observability import traced
 
 # Relation roles: which side of the edge is the Practice, and how much it counts.
@@ -37,6 +38,7 @@ def rank_practices(
     triples: list[dict],
     excluded: list[str] | tuple[str, ...] = (),
     min_score: float = 0.0,
+    farm_profile: dict | None = None,
 ) -> list[Recommendation]:
     """Ranks practices by confidence-weighted supporting edges.
 
@@ -52,6 +54,10 @@ def rank_practices(
         if practice.strip().lower() in banned:
             return
         r = recs.setdefault(practice, Recommendation(practice, 0.0))
+        region = t.get("region_applicability")
+        farm = farm_profile or {}
+        if region and (farm.get("region") or farm.get("climate")) and not compatible(region, farm):
+            weight *= 0.5
         r.score += weight * float(t.get("confidence_score") or 0.0)
         r.paths.append(f"({t['subject']}) -[{t['relation']}]-> ({t['object']})")
         if t.get("source_citation"):

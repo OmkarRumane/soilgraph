@@ -55,6 +55,7 @@ class HybridResult:
     context: str = ""
 
 
+@traced("embed_query")
 def embed_query(text: str) -> list[float]:
     r = requests.post(
         f"{OLLAMA_BASE_URL}/api/embeddings",

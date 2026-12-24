@@ -35,6 +35,7 @@ class GraphTriple:
     object: str
     source_citation: str | None
     confidence_score: float | None
+    region_applicability: str | None = None
 
     def as_line(self) -> str:
         conf = f"{self.confidence_score:.2f}" if self.confidence_score is not None else "n/a"
@@ -80,13 +81,14 @@ def traverse(
         UNWIND relationships(p) AS r
         WITH DISTINCT r
         RETURN startNode(r).name AS s, type(r) AS rel, endNode(r).name AS o,
-               r.source_citation AS cite, r.confidence_score AS conf
+               r.source_citation AS cite, r.confidence_score AS conf,
+               r.region_applicability AS region
         ORDER BY conf DESC
         LIMIT $limit
     """
     with driver.session() as session:
         rows = session.run(query, names=list(entity_names), limit=limit)
-        return [GraphTriple(r["s"], r["rel"], r["o"], r["cite"], r["conf"]) for r in rows]
+        return [GraphTriple(r["s"], r["rel"], r["o"], r["cite"], r["conf"], r["region"]) for r in rows]
 
 
 def format_triples(triples: list[GraphTriple]) -> str:

@@ -30,9 +30,10 @@ import instructor
 from dotenv import load_dotenv
 from neo4j import Driver, GraphDatabase
 from openai import OpenAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from graph.schema import NODE_LABELS, RelationType, initialize_schema
+from observability import traced
 from rag.chunking import Chunk
 
 load_dotenv()
@@ -67,6 +68,7 @@ class ExtractedTriple(BaseModel):
     object: str
     object_type: NodeType
     confidence: float = Field(..., ge=0.0, le=1.0, description="0-1, how explicitly the text states this")
+    region: str | None = Field(None, description="Region or climate the text limits this to, else null")
 
 
 class ExtractionResult(BaseModel):
@@ -74,6 +76,19 @@ class ExtractionResult(BaseModel):
         default_factory=list,
         description="Only relationships explicitly supported by the text. Empty if none.",
     )
+
+    @field_validator("triples", mode="before")
+    @classmethod
+    def _drop_malformed(cls, value):
+        if not isinstance(value, list):
+            return value
+        kept = []
+        for item in value:
+            try:
+                kept.append(ExtractedTriple.model_validate(item))
+            except ValidationError:
+                continue
+        return kept
 
 
 MAX_NAME_WORDS = 5
@@ -92,9 +107,9 @@ NON_CROP_WORDS = {"organism", "organisms", "monoculture", "monocultures", "micro
 # name contains none of these stems (e.g. "Soil biodiversity") are rejected.
 PRACTICE_HINTS = (
     "crop", "till", "rotat", "applic", "manag", "compost", "biochar", "mulch", "fertili",
-    "irrigat", "graz", "agroforest", "residue", "amend", "lim", "intercrop", "fallow",
+    "irrigat", "graz", "agroforest", "residue", "amend", "lime", "liming", "intercrop", "fallow",
     "restor", "plant", "cultivat", "organic farming", "manure", "inoculat", "pasture",
-    "terrac", "contour", "drain", "sequestrat",
+    "terrac", "contour", "drain", "sequestrat", "vermicompost", "biofertili",
 )
 
 SYSTEM_PROMPT = """You extract agronomy knowledge-graph triples from text.
@@ -129,6 +144,7 @@ def _client() -> instructor.Instructor:
     )
 
 
+@traced("extract_triples")
 def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedTriple]:
     """Runs the LLM extractor on one chunk; returns schema-valid triples."""
     result = client.chat.completions.create(
@@ -141,7 +157,11 @@ def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedT
             {"role": "user", "content": text},
         ],
     )
-    return [t for t in result.triples if _is_valid(t, text)]
+    valid = [t for t in result.triples if _is_valid(t, text)]
+    for t in valid:
+        if t.region and not _grounded(t.region, text):
+            t.region = None
+    return valid
 
 
 def _name_ok(name: str, node_type: str) -> bool:
@@ -154,7 +174,7 @@ def _name_ok(name: str, node_type: str) -> bool:
         return False
     if node_type == "Crop" and any(w in NON_CROP_WORDS for w in words):
         return False
-    if node_type == "Practice" and not any(h in low for h in PRACTICE_HINTS):
+    if node_type == "Practice" and not any(re.search(rf"\b{h}", low) for h in PRACTICE_HINTS):
         return False
     return True
 
@@ -211,10 +231,11 @@ def write_triples(
                 MERGE (s)-[r:{rel} {{source_citation: $cite}}]->(o)
                   ON CREATE SET r.confidence_score = $conf,
                                 r.extraction_date = date($today),
-                                r.chunk_id = $chunk_id
+                                r.chunk_id = $chunk_id,
+                                r.region_applicability = $region
                 """,
                 s=_canon(t.subject), o=_canon(t.object), cite=citation,
-                conf=t.confidence, today=today, chunk_id=chunk.chunk_id,
+                conf=t.confidence, today=today, chunk_id=chunk.chunk_id, region=t.region,
             )
             written += 1
     return written
