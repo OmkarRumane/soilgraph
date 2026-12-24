@@ -55,3 +55,14 @@ def test_short_names_ground_as_whole_words():
     assert _grounded("pH", "Lime application raises pH.")
     assert _grounded("CEC", "Biochar improves CEC")
     assert not _grounded("pH", "Phosphorus is depleted")
+
+
+def test_region_soil_and_evidence_relations_accepted():
+    cases = [
+        ("Deccan plateau", "Region", "hasClimate", "Semi-arid", "ClimateType"),
+        ("Deccan plateau", "Region", "hasSoilType", "Vertisol", "SoilType"),
+        ("Soil pH", "SoilProperty", "dependsOn", "Vertisol", "SoilType"),
+        ("VM0042", "CarbonMethodology", "requiresEvidence", "Baseline soil samples", "DocumentType"),
+    ]
+    for s, st, rel, o, ot in cases:
+        assert _is_valid(T(s, st, rel, o, ot), f"{s} {o}"), rel

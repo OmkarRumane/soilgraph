@@ -5,6 +5,7 @@ FastAPI layer (design doc section 5). Typed request/response models around
 the Plan-Execute-Reflect pipeline.
 
     GET  /health                 service reachability (Neo4j, Qdrant, Ollama)
+    GET  /plans                  list saved runs, newest first
     POST /plans                  run a plan; returns the thread_id and result
     GET  /plans/{thread_id}      read a checkpointed run (also paused ones)
     POST /plans/{thread_id}/resume   approve or reject a run paused at human review
@@ -19,12 +20,14 @@ Run locally:  uvicorn api.main:app --reload
 
 import os
 import secrets
+from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
 import requests
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite import SqliteSaver
 from neo4j.exceptions import ServiceUnavailable
 from pydantic import BaseModel, Field
@@ -33,6 +36,8 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, load_methodology
 from orchestration.graph_state_machine import can_approve
 from orchestration.pipeline import build_pipeline_graph, run_plan
+
+WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 
 
 class FarmProfile(BaseModel):
@@ -64,6 +69,7 @@ class PlanResponse(BaseModel):
     thread_id: str
     status: str
     paused_for_human_review: bool = False
+    can_approve: bool = False
     escalation_reason: str | None = None
     plan: list[dict] = []
     results: dict = {}
@@ -71,11 +77,20 @@ class PlanResponse(BaseModel):
     excluded_practices: list[str] = []
 
 
+class PlanSummary(BaseModel):
+    thread_id: str
+    goal: str
+    status: str
+    paused_for_human_review: bool
+    updated_at: str
+
+
 def _response(thread_id: str, values: dict, paused: bool) -> PlanResponse:
     return PlanResponse(
         thread_id=thread_id,
         status=values.get("status", "unknown"),
         paused_for_human_review=paused,
+        can_approve=paused and can_approve(values),
         escalation_reason=values.get("escalation_reason"),
         plan=values.get("plan", []),
         results={str(k): v for k, v in values.get("subtask_results", {}).items()},
@@ -155,6 +170,24 @@ def create_app(
             raise HTTPException(status_code=404, detail="unknown thread_id")
         return graph, cfg, snap
 
+    @app.get("/plans", response_model=list[PlanSummary], dependencies=auth)
+    def list_plans(limit: int = 50) -> list[PlanSummary]:
+        with SqliteSaver.from_conn_string(db) as saver:
+            latest: dict[str, str] = {}
+            for item in saver.list(None):
+                latest.setdefault(item.config["configurable"]["thread_id"], item.checkpoint["ts"])
+            graph = build_pipeline_graph(retrieve_fn=retrieve_fn, checkpointer=saver,
+                                         methodology=methodology,
+                                         use_llm_explanations=use_llm_explanations)
+            plans = []
+            for thread_id, updated_at in sorted(latest.items(), key=lambda p: p[1], reverse=True)[:max(limit, 0)]:
+                snap = graph.get_state({"configurable": {"thread_id": thread_id}})
+                plans.append(PlanSummary(
+                    thread_id=thread_id, goal=snap.values.get("goal", ""),
+                    status=snap.values.get("status", "unknown"),
+                    paused_for_human_review=bool(snap.next), updated_at=updated_at))
+            return plans
+
     @app.get("/plans/{thread_id}", response_model=PlanResponse, dependencies=auth)
     def get_plan(thread_id: str) -> PlanResponse:
         with SqliteSaver.from_conn_string(db) as saver:
@@ -173,6 +206,9 @@ def create_app(
             graph.invoke(None, cfg)
             snap = graph.get_state(cfg)
             return _response(thread_id, snap.values, bool(snap.next))
+
+    if WEB_DIST.is_dir():
+        app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")
 
     return app
 

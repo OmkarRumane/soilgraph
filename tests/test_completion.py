@@ -80,3 +80,18 @@ def test_practice_hints_match_word_starts_only():
     assert not _name_ok("Climate change", "Practice")
     for name in ("Liming", "Lime application", "No-till", "Cover cropping"):
         assert _name_ok(name, "Practice"), name
+
+
+def test_nodes_and_relationships_carry_region_provenance():
+    from unittest.mock import MagicMock
+
+    from graph.extraction_pipeline import ExtractedTriple, write_triples
+
+    driver = MagicMock()
+    triple = ExtractedTriple(subject="Cover cropping", subject_type="Practice", relation="improves",
+                             object="Soil pH", object_type="SoilProperty", confidence=0.9, region="Semi-arid")
+    write_triples(driver, [triple], MagicMock(chunk_id="c1", source_document="d.pdf", page_number=1))
+    call = driver.session.return_value.__enter__.return_value.run.call_args
+    for alias in ("s", "o", "r"):
+        assert f"{alias}.region_applicability = $region" in call.args[0]
+    assert call.kwargs["region"] == "Semi-arid"

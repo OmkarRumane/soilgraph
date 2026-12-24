@@ -34,7 +34,7 @@ class Provenance(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Node types (Section 4.2.1 core schema table)
+# Node types (Section 4.2.1 core schema table and its relationship targets)
 # ---------------------------------------------------------------------------
 
 class Practice(BaseModel):
@@ -78,6 +78,24 @@ class CarbonMethodology(BaseModel):
     provenance: Provenance
 
 
+class ClimateType(BaseModel):
+    """e.g. Semi-arid, Tropical humid"""
+    name: str
+    provenance: Provenance
+
+
+class SoilType(BaseModel):
+    """e.g. Vertisol, Sandy loam"""
+    name: str
+    provenance: Provenance
+
+
+class DocumentType(BaseModel):
+    """Evidence a methodology requires, e.g. Baseline soil samples"""
+    name: str
+    provenance: Provenance
+
+
 # ---------------------------------------------------------------------------
 # Relationship types — kept as an enum so extraction code and traversal
 # code both reference the same fixed vocabulary. This prevents the LLM
@@ -89,7 +107,7 @@ class RelationType(str, Enum):
     REQUIRES_CLIMATE = "requiresClimate"      # Practice -> Region
     FIXES_NUTRIENT = "fixesNutrient"          # Practice -> Nutrient
     AFFECTED_BY = "affectedBy"                # SoilProperty -> Practice
-    DEPENDS_ON = "dependsOn"                  # SoilProperty -> SoilType (Region)
+    DEPENDS_ON = "dependsOn"                  # SoilProperty -> SoilType
     DEPLETES = "depletes"                     # Crop -> Nutrient
     PRECEDES_WELL = "precedesWell"            # Crop -> Crop (rotation)
     FIXED_BY = "fixedBy"                      # Nutrient -> Practice
@@ -107,7 +125,8 @@ class RelationType(str, Enum):
 # ---------------------------------------------------------------------------
 
 NODE_LABELS = [
-    "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology"
+    "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology",
+    "ClimateType", "SoilType", "DocumentType",
 ]
 
 

@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import requests
 
 from agents.reflect import compatible
+from graph.extraction_pipeline import is_practice_name
 from observability import traced
 
 # Relation roles: which side of the edge is the Practice, and how much it counts.
@@ -51,7 +52,7 @@ def rank_practices(
     recs: dict[str, Recommendation] = {}
 
     def credit(practice: str, weight: float, t: dict) -> None:
-        if practice.strip().lower() in banned:
+        if practice.strip().lower() in banned or not is_practice_name(practice):
             return
         r = recs.setdefault(practice, Recommendation(practice, 0.0))
         region = t.get("region_applicability")

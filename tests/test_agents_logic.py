@@ -68,3 +68,11 @@ def test_one_shared_word_is_not_a_climate_match():
     assert climate_conflict(t, "Agroforestry", {"climate": "tropical humid"})
     assert climate_conflict(t, "Agroforestry", {"climate": "temperate"}) is None
     assert climate_conflict(t, "Agroforestry", {"region": "Midwest", "climate": "humid temperate"}) is None
+
+
+def test_ranking_skips_entities_that_are_not_practices():
+    from agents.recommender import rank_practices
+
+    triples = [{"subject": "Soil carbon", "relation": "affectedBy", "object": "Climate change",
+                "confidence_score": 0.9, "source_citation": "d.pdf"}]
+    assert rank_practices(triples) == []

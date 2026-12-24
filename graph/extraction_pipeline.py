@@ -7,10 +7,8 @@ using a local Ollama LLM via Instructor, validates them against the SoilGraph
 schema, and MERGEs them into Neo4j with mandatory provenance.
 
 Design notes:
-- The extractor is constrained to the six node labels and the relationship
-  vocabulary in graph/schema.py. Relations whose endpoint types are not
-  modelled as node labels (hasClimate, hasSoilType, dependsOn,
-  requiresEvidence, ...) are excluded until those node types exist.
+- The extractor is constrained to the node labels and the relationship
+  vocabulary in graph/schema.py.
 - Each relation has fixed allowed (subject_type, object_type) pairs; triples
   that violate them are dropped rather than written, so the graph can't be
   polluted by a small model's type confusion.
@@ -40,9 +38,12 @@ load_dotenv()
 
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 EXTRACTION_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2:3b")
+REQUEST_TIMEOUT_S = 600
+MAX_OUTPUT_TOKENS = 1024
 
 NodeType = Literal[
-    "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology"
+    "Practice", "SoilProperty", "Crop", "Nutrient", "Region", "CarbonMethodology",
+    "ClimateType", "SoilType", "DocumentType",
 ]
 
 # relation -> (allowed subject label, allowed object label)
@@ -56,8 +57,11 @@ RELATION_ENDPOINTS: dict[RelationType, tuple[str, str]] = {
     RelationType.FIXED_BY: ("Nutrient", "Practice"),
     RelationType.DEPLETED_BY: ("Nutrient", "Crop"),
     RelationType.APPLIES_TO: ("CarbonMethodology", "Practice"),
+    RelationType.DEPENDS_ON: ("SoilProperty", "SoilType"),
+    RelationType.HAS_CLIMATE: ("Region", "ClimateType"),
+    RelationType.HAS_SOIL_TYPE: ("Region", "SoilType"),
+    RelationType.REQUIRES_EVIDENCE: ("CarbonMethodology", "DocumentType"),
 }
-# Literal over the usable relations only, so the LLM can't pick the others.
 UsableRelation = Literal[tuple(r.value for r in RELATION_ENDPOINTS)]  # type: ignore[valid-type]
 
 
@@ -113,7 +117,7 @@ PRACTICE_HINTS = (
 )
 
 SYSTEM_PROMPT = """You extract agronomy knowledge-graph triples from text.
-Use ONLY these node types: Practice, SoilProperty, Crop, Nutrient, Region, CarbonMethodology.
+Use ONLY these node types: """ + ", ".join(NODE_LABELS) + """.
 Use ONLY these relations (subject_type -> object_type):
 """ + "\n".join(
     f"- {r.value}: {s} -> {o}" for r, (s, o) in RELATION_ENDPOINTS.items()
@@ -139,7 +143,8 @@ Example output: {"triples": [
 
 def _client() -> instructor.Instructor:
     return instructor.from_openai(
-        OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama"),
+        OpenAI(base_url=f"{OLLAMA_BASE_URL}/v1", api_key="ollama",
+               timeout=REQUEST_TIMEOUT_S, max_retries=0),
         mode=instructor.Mode.JSON,
     )
 
@@ -150,7 +155,8 @@ def extract_triples(client: instructor.Instructor, text: str) -> list[ExtractedT
     result = client.chat.completions.create(
         model=EXTRACTION_MODEL,
         response_model=ExtractionResult,
-        max_retries=2,
+        max_retries=1,
+        max_tokens=MAX_OUTPUT_TOKENS,
         temperature=0,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -177,6 +183,11 @@ def _name_ok(name: str, node_type: str) -> bool:
     if node_type == "Practice" and not any(re.search(rf"\b{h}", low) for h in PRACTICE_HINTS):
         return False
     return True
+
+
+def is_practice_name(name: str) -> bool:
+    """True if the name reads like a farmer-controlled management action."""
+    return _name_ok(name, "Practice")
 
 
 def _grounded(name: str, text: str) -> bool:
@@ -224,10 +235,12 @@ def write_triples(
                 f"""
                 MERGE (s:{t.subject_type} {{name: $s}})
                   ON CREATE SET s.source_citation = $cite, s.confidence_score = $conf,
-                                s.extraction_date = date($today)
+                                s.extraction_date = date($today),
+                                s.region_applicability = $region
                 MERGE (o:{t.object_type} {{name: $o}})
                   ON CREATE SET o.source_citation = $cite, o.confidence_score = $conf,
-                                o.extraction_date = date($today)
+                                o.extraction_date = date($today),
+                                o.region_applicability = $region
                 MERGE (s)-[r:{rel} {{source_citation: $cite}}]->(o)
                   ON CREATE SET r.confidence_score = $conf,
                                 r.extraction_date = date($today),

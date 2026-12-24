@@ -5,7 +5,7 @@ carbon credit compliance planning. Hybrid GraphRAG (Neo4j + Qdrant) driven by a
 LangGraph Plan-Execute-Reflect agent loop, built only on free and open-source
 tools (Ollama, Neo4j Community, Qdrant, FastAPI, LangGraph).
 
-The full design is in [docs/DESIGN.md](docs/DESIGN.md).
+The full design is in [docs/DESIGN.md](docs/DESIGN.md). A demo script is in [docs/DEMO.md](docs/DEMO.md).
 
 ## Architecture
 
@@ -59,7 +59,7 @@ Design rules enforced in code:
 | 4 | Deterministic soil chemistry and carbon eligibility | Done (illustrative parameters) |
 | 5 | Evaluation harness | Retrieval harness and RAGAS suite written; live gold set (30-40 queries) not yet, RAGAS not yet run |
 | 6 | CI gate and Langfuse | CI runs on pull requests; opt-in Langfuse tracing added (not yet verified against a live Langfuse) |
-| 7 | Deployment | API run end to end against live services; Docker image not yet built, demo walkthrough pending |
+| 7 | Deployment | API run end to end against live services; demo walkthrough written; Docker image built and serves the web app |
 
 ## Quick start
 
@@ -83,6 +83,17 @@ uvicorn api.main:app --reload                         # POST /plans, GET /plans/
 A run paused for sign-off is finished with `POST /plans/{id}/resume` and
 `{"approved": true}` or `{"approved": false}`. Set `SOILGRAPH_API_KEY` to require
 an `X-API-Key` header on `/plans`. Compose publishes ports on `127.0.0.1` only.
+
+### Web app
+
+```bash
+cd web && npm install && npm run build               # then open http://localhost:8000
+npm run dev                                          # or live reload on http://localhost:5173
+```
+
+The API serves the built app from `web/dist`. It has a home page, a step-by-step
+new plan form, a searchable list of saved plans, a plan page with forecast charts,
+carbon checks, sources and approve/reject, and a help page.
 
 Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)), or fetch
 open-access ones with `python -m rag.semantic_scholar "cover crop soil carbon" --limit 5`.
@@ -108,6 +119,6 @@ python -m eval.ragas_suite --limit 5                  # needs live services and 
 - **Sample corpus is too thin.** The bundled sample PDF yields almost no graph triples with
   `llama3.2:3b`; add agronomy papers before judging plans or retrieval.
 - **Slow on CPU.** One plan took about 3 minutes and ingesting the sample much longer.
-- **Substring entity linking.** It misses synonyms and plurals.
+- **Substring entity linking.** It handles simple plurals but not synonyms.
 - **Embeddings** use `nomic-embed-text` via Ollama rather than the design's `bge-large-en-v1.5`.
 - **Synchronous API.** `/plans` blocks until the run completes.
