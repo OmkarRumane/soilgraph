@@ -111,6 +111,12 @@ onMounted(() => run(() => getPlan(props.id)))
           <li v-for="check in carbon.checks" :key="check.rule" :class="check.passed ? 'pass' : 'fail'">
             <strong>{{ check.passed ? 'Met' : 'Not met' }}: {{ label(check.rule) }}</strong>
             <small>{{ check.detail }}</small>
+            <details v-if="check.references?.length">
+              <summary>Related methodology passages</summary>
+              <blockquote v-for="passage in check.references" :key="passage.chunk_id">
+                {{ passage.text }}<cite>{{ passage.source }}</cite>
+              </blockquote>
+            </details>
           </li>
         </ul>
         <p class="muted">{{ carbon.methodology }}</p>

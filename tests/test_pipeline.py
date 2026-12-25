@@ -84,3 +84,28 @@ def test_schedule_never_exceeds_the_horizon():
     retrieve = lambda q: {"query": q, "passages": [], "triples": triples, "entities": [], "context": ""}
     state, _, _ = run_plan("goal", FARM, horizon_years=1, retrieve_fn=retrieve, use_llm_explanations=False)
     assert [s["start_year"] for s in state["subtask_results"][1]["schedule"]] == [1]
+
+
+def test_carbon_checks_cite_methodology_passages_without_changing_results():
+    from agents.methodology_search import add_references
+
+    check = {"rule": "min_area_ha", "passed": False, "detail": "d"}
+    passage = {"chunk_id": "m-1", "source": "method.pdf, p.3", "text": "Minimum area."}
+    [cited] = add_references([check], lambda query: [passage])
+    assert cited == {**check, "references": [passage]}
+
+    def broken(query):
+        raise ConnectionError("qdrant down")
+
+    assert [c["references"] for c in add_references([check, check], broken)] == [[], []]
+
+
+def test_live_wiring_passes_methodology_search_to_the_carbon_step():
+    from orchestration.pipeline import build_pipeline_graph
+
+    asked = []
+    graph = build_pipeline_graph(5, fake_retrieve, use_llm_explanations=False,
+                                 methodology_search=lambda q: asked.append(q) or [])
+    state = graph.invoke({"goal": "Raise soil carbon", "farm_profile": FARM},
+                         {"configurable": {"thread_id": "m"}})
+    assert asked and all("references" in c for c in state["subtask_results"][3]["checks"])

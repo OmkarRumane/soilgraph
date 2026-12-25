@@ -23,6 +23,7 @@ from qdrant_client.models import (Distance, FieldCondition, Filter, FilterSelect
                                   PointStruct, VectorParams)
 
 from rag.chunking import Chunk
+from rag.hybrid_retrieval import METHODOLOGY_COLLECTION
 
 load_dotenv()
 
@@ -84,20 +85,21 @@ def embed_chunks(chunks: list[Chunk]) -> list[tuple[Chunk, list[float]]]:
     return results
 
 
-def ensure_collection(client: QdrantClient) -> None:
+def ensure_collection(client: QdrantClient, collection: str = QDRANT_COLLECTION) -> None:
     """Creates the Qdrant collection if it doesn't already exist. Idempotent."""
     existing = [c.name for c in client.get_collections().collections]
-    if QDRANT_COLLECTION not in existing:
+    if collection not in existing:
         client.create_collection(
-            collection_name=QDRANT_COLLECTION,
+            collection_name=collection,
             vectors_config=VectorParams(size=EMBEDDING_DIM, distance=Distance.COSINE),
         )
-        print(f"Created Qdrant collection '{QDRANT_COLLECTION}'")
+        print(f"Created Qdrant collection '{collection}'")
     else:
-        print(f"Qdrant collection '{QDRANT_COLLECTION}' already exists")
+        print(f"Qdrant collection '{collection}' already exists")
 
 
-def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]]) -> None:
+def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]],
+                  collection: str = QDRANT_COLLECTION) -> None:
     """Writes (chunk, vector) pairs into Qdrant in batches."""
     points = []
     for chunk, vector in embedded:
@@ -120,26 +122,30 @@ def upsert_chunks(client: QdrantClient, embedded: list[tuple[Chunk, list[float]]
 
     documents = sorted({chunk.source_document for chunk, _ in embedded})
     if documents:
-        client.delete(collection_name=QDRANT_COLLECTION, points_selector=FilterSelector(filter=Filter(
+        client.delete(collection_name=collection, points_selector=FilterSelector(filter=Filter(
             must=[FieldCondition(key="source_document", match=MatchAny(any=documents))])))
 
     for i in range(0, len(points), QDRANT_BATCH_SIZE):
         batch = points[i : i + QDRANT_BATCH_SIZE]
-        client.upsert(collection_name=QDRANT_COLLECTION, points=batch)
-    print(f"Upserted {len(points)} points into '{QDRANT_COLLECTION}'")
+        client.upsert(collection_name=collection, points=batch)
+    print(f"Upserted {len(points)} points into '{collection}'")
 
 if __name__ == "__main__":
+    from pathlib import Path
+
     from rag.ingestion import parse_corpus
     from rag.chunking import chunk_elements
 
     client = QdrantClient(url=QDRANT_URL)
-    ensure_collection(client)
-
-    corpus = parse_corpus()
-    for filename, elements in corpus.items():
-        chunks = chunk_elements(elements)
-        print(f"Embedding {len(chunks)} chunks from {filename} ...")
-        embedded = embed_chunks(chunks)
-        if len(embedded) < len(chunks):
-            print(f"  NOTE: {len(chunks) - len(embedded)} chunk(s) failed to embed")
-        upsert_chunks(client, embedded)
+    for raw_dir, collection in (("data/raw", QDRANT_COLLECTION),
+                                ("data/raw/methodologies", METHODOLOGY_COLLECTION)):
+        if not Path(raw_dir).is_dir():
+            continue
+        ensure_collection(client, collection)
+        for filename, elements in parse_corpus(raw_dir).items():
+            chunks = chunk_elements(elements)
+            print(f"Embedding {len(chunks)} chunks from {filename} ...")
+            embedded = embed_chunks(chunks)
+            if len(embedded) < len(chunks):
+                print(f"  NOTE: {len(chunks) - len(embedded)} chunk(s) failed to embed")
+            upsert_chunks(client, embedded, collection)

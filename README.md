@@ -69,7 +69,7 @@ Requirements: Python 3.11, Docker Desktop.
 python -m venv .venv && .venv/Scripts/activate      # or: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env                                  # then set NEO4J_PASSWORD
-docker compose up -d neo4j qdrant ollama      # add `langfuse` for tracing (UI on :3000)
+docker compose up -d neo4j qdrant ollama      # add `langfuse` for tracing (UI on :3000, needs the LANGFUSE_* secrets)
 docker exec soilgraph-ollama ollama pull nomic-embed-text
 docker exec soilgraph-ollama ollama pull llama3.2:3b
 
@@ -97,6 +97,8 @@ carbon checks, sources and approve/reject, and a help page.
 
 Put source PDFs in `data/raw/` (see [data/README.md](data/README.md)), or fetch
 open-access ones with `python -m rag.semantic_scholar "cover crop soil carbon" --limit 5`.
+PDFs in `data/raw/methodologies/` are searched during carbon scoring, and each
+rule lists related passages for a reviewer; they do not change pass or fail.
 Set `METHODOLOGY_FILE` to a JSON file to replace the illustrative carbon methodology.
 
 ## Tests and evaluation

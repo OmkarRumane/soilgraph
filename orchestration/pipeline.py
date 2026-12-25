@@ -15,6 +15,7 @@ import uuid
 from typing import Callable
 
 from agents.carbon_eligibility import ILLUSTRATIVE_METHODOLOGY, Methodology, PlanPractice, evaluate
+from agents.methodology_search import SearchFn, add_references
 from agents.planner import make_planner, ollama_plan
 from agents.recommender import explain, rank_practices
 from agents.reflect import climate_conflict, make_reflector
@@ -54,7 +55,8 @@ def _soc_path(stock: float, horizon_years: int, base: float, decay_rate: float,
 
 
 def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
-                  methodology: Methodology, use_llm_explanations: bool):
+                  methodology: Methodology, use_llm_explanations: bool,
+                  methodology_search: SearchFn | None = None):
     @traced("execute_subtask")
     def executor(task: dict, state: dict) -> dict:
         kind, fp = task["kind"], state.get("farm_profile", {})
@@ -128,7 +130,8 @@ def make_executor(horizon_years: int, retrieve_fn: Callable[[str], dict],
                            horizon_years, set(fp.get("evidence", [])), methodology)
             return {"status": rep.status.value, "net_tco2e_per_year": rep.net_tco2e_per_year,
                     "total_net_credits": rep.total_net_credits, "missing_evidence": rep.missing_evidence,
-                    "checks": [c.__dict__ for c in rep.checks], "methodology": rep.methodology}
+                    "checks": add_references([c.__dict__ for c in rep.checks], methodology_search),
+                    "methodology": rep.methodology}
         raise ValueError(f"unknown subtask kind {kind}")
     return executor
 
@@ -141,15 +144,19 @@ def build_pipeline_graph(
     require_human_for_carbon: bool = False,
     use_llm_explanations: bool = True,
     use_llm_planner: bool | None = None,
+    methodology_search: SearchFn | None = None,
 ):
     """Builds the compiled graph with the real agents wired in."""
     if retrieve_fn is None:
         from agents.graphrag_retriever import gather_evidence
+        from agents.methodology_search import search_methodology
         retrieve_fn = gather_evidence
+        methodology_search = methodology_search or search_methodology
     agents = Agents(
         planner=make_planner(horizon_years, ollama_plan if (
             use_llm_explanations if use_llm_planner is None else use_llm_planner) else None),
-        executor=make_executor(horizon_years, retrieve_fn, methodology, use_llm_explanations),
+        executor=make_executor(horizon_years, retrieve_fn, methodology, use_llm_explanations,
+                               methodology_search),
         reflector=make_reflector(require_human_for_carbon),
     )
     return build_graph(agents, checkpointer=checkpointer)
