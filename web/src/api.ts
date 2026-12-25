@@ -28,6 +28,7 @@ export interface Check {
   rule: string
   passed: boolean
   detail: string
+  references?: Passage[]
 }
 
 export interface Passage {

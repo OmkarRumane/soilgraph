@@ -48,12 +48,28 @@ services:
     #           count: all
     #           capabilities: [gpu]
 
+  langfuse-secrets-check:
+    image: postgres:16-alpine
+    environment:
+      - LANGFUSE_NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-}
+      - LANGFUSE_SALT=${LANGFUSE_SALT:-}
+      - LANGFUSE_DB_PASSWORD=${LANGFUSE_DB_PASSWORD:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        test -n "$$LANGFUSE_NEXTAUTH_SECRET" && test -n "$$LANGFUSE_SALT" && test -n "$$LANGFUSE_DB_PASSWORD" ||
+        { echo "Set LANGFUSE_NEXTAUTH_SECRET, LANGFUSE_SALT and LANGFUSE_DB_PASSWORD in .env"; exit 1; }
+
   langfuse-db:
     image: postgres:16-alpine
     container_name: soilgraph-langfuse-db
+    depends_on:
+      langfuse-secrets-check:
+        condition: service_completed_successfully
     environment:
       - POSTGRES_USER=langfuse
-      - POSTGRES_PASSWORD=${LANGFUSE_DB_PASSWORD:-langfuse-dev-only}
+      - POSTGRES_PASSWORD=${LANGFUSE_DB_PASSWORD:-}
       - POSTGRES_DB=langfuse
     volumes:
       - langfuse_db:/var/lib/postgresql/data
@@ -64,18 +80,16 @@ services:
       retries: 10
 
   # Self-hosted Langfuse (free, open source) for LLM/tool/retrieval tracing.
-  # DEV DEFAULTS BELOW ARE NOT SECRET: set LANGFUSE_NEXTAUTH_SECRET and
-  # LANGFUSE_SALT in .env before exposing this beyond your own machine.
   langfuse:
     image: langfuse/langfuse:2
     container_name: soilgraph-langfuse
     ports:
       - "127.0.0.1:3000:3000"
     environment:
-      - DATABASE_URL=postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-langfuse-dev-only}@langfuse-db:5432/langfuse
+      - DATABASE_URL=postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-}@langfuse-db:5432/langfuse
       - NEXTAUTH_URL=http://localhost:3000
-      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-dev-only-change-me}
-      - SALT=${LANGFUSE_SALT:-dev-only-change-me}
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-}
+      - SALT=${LANGFUSE_SALT:-}
       - TELEMETRY_ENABLED=false
     depends_on:
       langfuse-db:

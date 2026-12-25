@@ -33,6 +33,7 @@ OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "nomic-embed-text")
 QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
 QDRANT_COLLECTION = os.environ.get("QDRANT_COLLECTION", "soilgraph_chunks")
+METHODOLOGY_COLLECTION = os.environ.get("QDRANT_METHODOLOGY_COLLECTION", "soilgraph_methodologies")
 
 
 @dataclass
@@ -67,9 +68,10 @@ def embed_query(text: str) -> list[float]:
 
 
 @traced("vector_search")
-def vector_search(client: QdrantClient, query: str, k: int = 5) -> list[RetrievedChunk]:
+def vector_search(client: QdrantClient, query: str, k: int = 5,
+                  collection: str = QDRANT_COLLECTION) -> list[RetrievedChunk]:
     hits = client.search(
-        collection_name=QDRANT_COLLECTION,
+        collection_name=collection,
         query_vector=embed_query(query),
         limit=k,
         with_payload=True,
